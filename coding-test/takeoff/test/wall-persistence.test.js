@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Session } from "../src/api.js";
+import { buildTakeoffDocument, fromJson, toJson, parseTakeoffDocument } from "../src/document.js";
+import { TAKEOFF_SCHEMA } from "../src/constants.js";
+
+const sheet = { sheet_id: "A", dims: { w: 1000, h: 1000 }, feet_per_px: 0.1 };
+const condition = { id: "paint", finish_tag: "P-1", height_ft: 9 };
+const wall = {
+  id: "wall", sheet_id: "A", condition_id: "paint", measure_role: "surface_area",
+  verts_norm: [[0, 0], [0.3, 0]], computed: { area_sf: 270, perimeter_lf: 30 },
+};
+const document = (shapes) => ({
+  schema: TAKEOFF_SCHEMA, sheets: [sheet], conditions: [condition], shapes,
+});
+
+test("JSON round trips preserve inherited, positive and zero heights", () => {
+  const session = new Session({ sheets: [sheet], conditions: [condition], shapes: [wall] });
+  const zero = session.commit_measurement({ ...wall, height_ft: 0 });
+  const tall = session.commit_measurement({ ...wall, height_ft: 12 });
+  const cleared = session.commit_measurement({ ...wall, height_ft: 6 });
+  session.clear_measurement_height({ shape_id: cleared.id });
+  const original = session.shapes.map((shape) => shape.computed);
+  const { doc, notes } = fromJson(toJson(session.save()));
+  assert.deepEqual(notes, []);
+  const { session: loaded, healed } = Session.load(doc);
+  assert.equal(healed, 0);
+  assert.deepEqual(loaded.shapes.map((shape) => shape.computed), original);
+  assert.equal(loaded.shape(zero.id).height_source, "override");
+  assert.equal(loaded.shape(zero.id).height_ft, 0);
+  assert.equal(loaded.shape(cleared.id).height_source, "condition");
+  loaded.set_condition_height({ condition_id: "paint", height: 10 });
+  assert.equal(loaded.shape(wall.id).computed.area_sf, 300);
+  assert.equal(loaded.shape(cleared.id).computed.area_sf, 300);
+  assert.equal(loaded.shape(zero.id).computed.area_sf, 0);
+  assert.equal(loaded.shape(tall.id).computed.area_sf, 360);
+});
+
+test("legacy absent and zero heights keep their original condition fallback", () => {
+  for (const height of [undefined, null, 0]) {
+    const raw = document([{ ...wall, height_ft: height }]);
+    const before = structuredClone(raw);
+    const { session, notes, healed } = Session.load(raw);
+    assert.deepEqual(raw, before);
+    assert.deepEqual(notes, []);
+    assert.equal(healed, 0);
+    assert.equal(session.shape("wall").height_source, "condition");
+    assert.deepEqual(session.shape("wall").computed, wall.computed);
+    session.set_condition_height({ condition_id: "paint", height: 10 });
+    assert.equal(session.shape("wall").computed.area_sf, 300);
+  }
+});
+
+test("legacy positive heights become explicit overrides", () => {
+  const { session, notes } = Session.load(document([
+    { ...wall, height_ft: 12, computed: { area_sf: 360, perimeter_lf: 30 } },
+  ]));
+  assert.deepEqual(notes, []);
+  assert.equal(session.shape("wall").height_source, "override");
+  session.set_condition_height({ condition_id: "paint", height: 15 });
+  assert.equal(session.shape("wall").computed.area_sf, 360);
+});
+
+test("legacy cached areas survive migration and later repricing", () => {
+  for (const area of [0, 180, 123.45]) {
+    const { session, notes, healed } = Session.load(document([
+      { ...wall, computed: { area_sf: area, perimeter_lf: 30 } },
+    ]));
+    assert.equal(healed, 0);
+    assert.equal(session.shape("wall").height_source, "override");
+    assert.equal(session.shape("wall").height_ft, area / 30);
+    assert.equal(session.shape("wall").computed.area_sf, area);
+    assert.match(notes[0], /preserved its saved area/);
+    const { session: loaded, notes: again } = Session.load(JSON.parse(toJson(session.save())));
+    assert.deepEqual(again, []);
+    loaded.set_condition_height({ condition_id: "paint", height: 15 });
+    assert.equal(loaded.shape("wall").computed.area_sf, area);
+    const duplicate = loaded.duplicate_measurement({ shape_id: "wall" });
+    assert.equal(loaded.shape(duplicate.ids[0]).computed.area_sf, area);
+  }
+});
+
+test("geometry-only legacy walls inherit and receive missing quantities", () => {
+  const { session, healed } = Session.load(document([{ ...wall, computed: undefined }]));
+  assert.equal(healed, 1);
+  assert.equal(session.shape("wall").height_source, "condition");
+  assert.deepEqual(session.shape("wall").computed, wall.computed);
+});
+
+test("new inherited walls ignore stale height fields after loading", () => {
+  const { session, notes } = Session.load(document([
+    { ...wall, height_source: "condition", height_ft: 99 },
+  ]));
+  assert.deepEqual(notes, []);
+  session.set_condition_height({ condition_id: "paint", height: 10 });
+  assert.equal(session.shape("wall").computed.area_sf, 300);
+});
+
+test("invalid explicit height records are reported instead of silently falling back", () => {
+  for (const height of [undefined, null, -1, Infinity, "bad"]) {
+    const { doc, notes } = parseTakeoffDocument(document([
+      { ...wall, height_source: "override", height_ft: height },
+    ]));
+    assert.equal(doc.shapes.length, 0);
+    assert.match(notes[0], /overridden wall height/);
+  }
+});
+
+test("saving an inherited wall writes its source without adding height fields to other roles", () => {
+  const saved = buildTakeoffDocument({ sheets: [sheet], conditions: [condition],
+    shapes: [wall, { ...wall, id: "count", measure_role: "count" }] });
+  assert.equal(saved.shapes[0].height_source, "condition");
+  assert.equal(Object.hasOwn(saved.shapes[1], "height_source"), false);
+});
+
+test("unrecoverable legacy geometry keeps its quantity and reports the mismatch", () => {
+  const { session, notes } = Session.load(document([
+    { ...wall, verts_norm: [[0, 0], [0, 0]] },
+  ]));
+  assert.deepEqual(session.shape("wall").computed, wall.computed);
+  assert.match(notes[0], /disagrees with its geometry/);
+});

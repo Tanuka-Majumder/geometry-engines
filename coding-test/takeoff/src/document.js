@@ -11,7 +11,8 @@
 //      moving. Fields gained since are absent, not wrong.
 
 import { TAKEOFF_SCHEMA } from "./constants.js";
-import { priceShape, needsMetrics } from "./pricing.js";
+import { priceShape, needsMetrics, wallHeightSource } from "./pricing.js";
+import { runLength, toPixels } from "./geometry.js";
 import { repairConditionMultipliers } from "./multiplier.js";
 import { validateShape, validateCondition } from "./model.js";
 
@@ -24,7 +25,7 @@ const CONDITION_KEYS = [
 /** The shape keys a saved document carries. */
 const SHAPE_KEYS = [
   "id", "sheet_id", "condition_id", "measure_role", "verts_norm",
-  "verts_norm_voids", "computed", "label", "height_ft", "rise_ft", "drop_ft",
+  "verts_norm_voids", "computed", "label", "height_ft", "height_source", "rise_ft", "drop_ft",
   "cuts_shape_id", "origin",
 ];
 
@@ -33,6 +34,27 @@ const pick = (obj, keys) => {
   for (const k of keys) if (obj[k] !== undefined) out[k] = obj[k];
   return out;
 };
+
+function migrateWallHeight(shape, sheet, condition, notes) {
+  if (shape.measure_role !== "surface_area" || shape.height_source !== undefined) return;
+  shape.height_source = wallHeightSource(shape);
+  shape.height_ft = shape.height_source === "override" ? Number(shape.height_ft) : null;
+
+  const area = shape.computed?.area_sf;
+  if (typeof area !== "number" || !Number.isFinite(area) || area < 0 || !sheet?.feet_per_px) return;
+  const expected = priceShape(shape, sheet.dims, sheet.feet_per_px, condition);
+  if (expected.area_sf === area) return;
+
+  const length = runLength(toPixels(shape.verts_norm, sheet.dims)) * sheet.feet_per_px;
+  if (length > 0 && Number.isFinite(length) && Number.isFinite(area / length)) {
+    // Preserve the old quantity when its height no longer matches the default.
+    shape.height_ft = area / length;
+    shape.height_source = "override";
+    notes.push(`Wall ${shape.id}: preserved its saved area as a height override.`);
+  } else {
+    notes.push(`Wall ${shape.id}: saved area disagrees with its geometry; kept the saved quantity.`);
+  }
+}
 
 /** Serialize the in-memory project into the saved document shape. */
 export function buildTakeoffDocument({
@@ -54,7 +76,8 @@ export function buildTakeoffDocument({
       ...(s.scale_confirmed === false ? { scale_confirmed: false } : {}),
     })),
     conditions: conditions.map((c) => pick(c, CONDITION_KEYS)),
-    shapes: shapes.map((s) => pick(s, SHAPE_KEYS)),
+    shapes: shapes.map((s) => pick(s.measure_role === "surface_area"
+      ? { ...s, height_source: wallHeightSource(s) } : s, SHAPE_KEYS)),
   };
 }
 
@@ -93,6 +116,8 @@ export function parseTakeoffDocument(raw) {
   }
 
   const shapes = [];
+  const sheetById = new Map(sheets.map((sheet) => [sheet.sheet_id, sheet]));
+  const conditionById = new Map(conditions.map((condition) => [condition.id, condition]));
   for (const s of raw.shapes || []) {
     const kept = pick(s, SHAPE_KEYS);
     const errs = validateShape(kept);
@@ -100,6 +125,7 @@ export function parseTakeoffDocument(raw) {
       notes.push(`Dropped a measurement: ${errs.join("; ")}`);
       continue;
     }
+    migrateWallHeight(kept, sheetById.get(kept.sheet_id), conditionById.get(kept.condition_id), notes);
     shapes.push(kept);
   }
 

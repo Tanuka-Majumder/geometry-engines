@@ -14,6 +14,25 @@ node fixtures/build-fixture.mjs  # regenerate the demo project
 
 Node 20 or newer. Nothing to install.
 
+## Wall heights and saved projects
+
+Walls with `height_source: "condition"` follow their condition's height.
+Walls with `height_source: "override"` use their own `height_ft`, including
+zero. Clearing an override sets the source back to `condition`.
+
+The loader treats older records without a source as inherited unless they
+have a positive height. An old unmarked zero retains the previous fallback
+to the condition. Cached quantities are kept on load. If a legacy wall's
+saved area disagrees with its height and geometry, the loader infers an
+override from saved area divided by geometric length and returns a note.
+This preserves the old area without rounding the inferred height. If the
+length cannot support that calculation, the quantity is retained and the
+unresolved mismatch is reported instead.
+
+Copying and reassignment preserve the height source. Pasting and recalibration
+measure geometry at the destination scale; they do not scale wall heights or
+linear rise/drop values.
+
 ## The layers
 
 ```

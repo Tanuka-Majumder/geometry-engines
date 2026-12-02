@@ -48,7 +48,7 @@
 //   origin        ShapeOrigin
 //
 // ---------------------------------------------------------------------------
-// Wall height (in progress)
+// Wall height
 // ---------------------------------------------------------------------------
 // Walls used to be quantified at their condition's height and nothing else.
 // Estimators need a height per wall: a stair soffit is not the room, and a
@@ -63,8 +63,9 @@
 //   height_source: "override"   the wall states its own height in `height_ft`
 //                               and the condition's height does not reach it.
 //
-// A shape written before these fields existed carries neither; it means
-// "condition". See TASK_SPECIFICATION.md for the behaviour still owed.
+// Older records without a source inherit unless they carry a positive height.
+// The loader retains cached quantities and infers an override if an older
+// wall's saved area disagrees with its current default and geometry.
 //
 // ---------------------------------------------------------------------------
 // ShapeOrigin
@@ -109,6 +110,10 @@ export function validateShape(shape) {
   if (!Array.isArray(shape.verts_norm)) errs.push("shape.verts_norm must be an array");
   if (shape.height_source !== undefined && !isHeightSource(shape.height_source)) {
     errs.push(`unknown height_source ${shape.height_source}`);
+  }
+  if (shape.measure_role === "surface_area" && shape.height_source === "override" &&
+      (typeof shape.height_ft !== "number" || !Number.isFinite(shape.height_ft) || shape.height_ft < 0)) {
+    errs.push("an overridden wall height must be a finite, non-negative number");
   }
   return errs;
 }
