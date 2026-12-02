@@ -14,33 +14,35 @@ A `PreviewSession` holds a transformation over a set of objects. While the
 session is open the document shows the transformed state; `commit` makes it
 permanent as a single undoable step and `cancel` puts everything back.
 
-STATUS: partially implemented. The session shows and commits a single
-transformation over a plain list of objects. See TASK_SPECIFICATION.md for
-the behaviour that is still owed.
+Each update is evaluated from the state at the start of the session.
 """
 
 import FreeCAD as App
 
 from draftutils import gui_utils
 from draftutils import utils
+from draftfunctions.scale import scale as scale_objects
 
 
 class PreviewSession:
     """A transformation shown over a set of objects before it is committed."""
 
     def __init__(self, objects, label="Preview"):
-        if isinstance(objects, list):
-            self.objects = utils.filter_objects(utils.get_group_contents(objects))
-        else:
-            self.objects = [objects]
+        self.objects = utils.filter_objects(utils.get_group_contents(objects))
+        self._targets = [obj for obj in self.objects
+                         if not obj.isDerivedFrom("App::DocumentObjectGroup")]
 
-        if not self.objects:
+        if not self._targets:
             raise ValueError("A preview needs at least one object.")
 
         self.label = label
         self.document = self.objects[0].Document
+        if any(obj.Document is not self.document for obj in self.objects):
+            raise ValueError("All preview objects must belong to the same document.")
         self.transform = App.Placement()
         self._originals = {obj.Name: App.Placement(obj.Placement) for obj in self.objects}
+        self._points = {obj.Name: [App.Vector(point) for point in obj.Points]
+                        for obj in self._targets if utils.get_type(obj) == "Wire"}
         self._active = True
 
     # -- state -------------------------------------------------------------
@@ -61,8 +63,9 @@ class PreviewSession:
         """Show `placement`, applied in global coordinates, over the set."""
         self._check_active()
         self.transform = App.Placement(placement)
-        for obj in self.objects:
-            obj.Placement = self.transform * obj.Placement
+        self._reset_objects()
+        for obj in self._targets:
+            obj.Placement = self.transform * self.original_placement(obj)
         self.document.recompute()
         return self
 
@@ -75,6 +78,21 @@ class PreviewSession:
         return self.set_transform(
             App.Placement(App.Vector(0, 0, 0), App.Rotation(axis, angle), App.Vector(center))
         )
+
+    def scale(self, scale_factor=App.Vector(1, 1, 1), center=App.Vector(0, 0, 0)):
+        """Show the same point/position scaling as the Scale command."""
+        self._check_active()
+        self._reset_objects()
+        self.transform = App.Placement()
+        scale_objects(self._targets, scale_factor, center)
+        self.document.recompute()
+        return self
+
+    def _reset_objects(self):
+        for obj in self._targets:
+            obj.Placement = self.original_placement(obj)
+            if obj.Name in self._points:
+                obj.Points = [App.Vector(point) for point in self._points[obj.Name]]
 
     # -- ending the session ------------------------------------------------
     def commit(self):
