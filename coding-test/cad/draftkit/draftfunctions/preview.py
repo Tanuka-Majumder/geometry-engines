@@ -39,10 +39,15 @@ class PreviewSession:
         self.document = self.objects[0].Document
         if any(obj.Document is not self.document for obj in self.objects):
             raise ValueError("All preview objects must belong to the same document.")
+        if getattr(self.document, "_open", None) is not None:
+            raise RuntimeError("Finish the current document transaction before starting a preview.")
         self.transform = App.Placement()
         self._originals = {obj.Name: App.Placement(obj.Placement) for obj in self.objects}
-        self._points = {obj.Name: [App.Vector(point) for point in obj.Points]
-                        for obj in self._targets if utils.get_type(obj) == "Wire"}
+        # Transactions restore properties, but proxy change lists are Python state.
+        self._changes = [(obj.Proxy, list(obj.Proxy.props_changed)
+                          if hasattr(obj.Proxy, "props_changed") else None)
+                         for obj in self.document.Objects if obj.Proxy is not None]
+        self.document.openTransaction(label)
         self._active = True
 
     # -- state -------------------------------------------------------------
@@ -63,10 +68,14 @@ class PreviewSession:
         """Show `placement`, applied in global coordinates, over the set."""
         self._check_active()
         self.transform = App.Placement(placement)
-        self._reset_objects()
-        for obj in self._targets:
-            obj.Placement = self.transform * self.original_placement(obj)
-        self.document.recompute()
+        self._restart()
+        try:
+            for obj in self._targets:
+                obj.Placement = self.transform * self.original_placement(obj)
+            self.document.recompute()
+        except Exception:
+            self.cancel()
+            raise
         return self
 
     def move(self, vector):
@@ -82,28 +91,32 @@ class PreviewSession:
     def scale(self, scale_factor=App.Vector(1, 1, 1), center=App.Vector(0, 0, 0)):
         """Show the same point/position scaling as the Scale command."""
         self._check_active()
-        self._reset_objects()
+        self._restart()
         self.transform = App.Placement()
-        scale_objects(self._targets, scale_factor, center)
-        self.document.recompute()
+        try:
+            scale_objects(self._targets, scale_factor, center)
+            self.document.recompute()
+        except Exception:
+            self.cancel()
+            raise
         return self
 
-    def _reset_objects(self):
-        for obj in self._targets:
-            obj.Placement = self.original_placement(obj)
-            if obj.Name in self._points:
-                obj.Points = [App.Vector(point) for point in self._points[obj.Name]]
+    def _restore_changes(self):
+        for proxy, changes in self._changes:
+            if changes is not None:
+                proxy.props_changed = list(changes)
+            elif hasattr(proxy, "props_changed"):
+                del proxy.props_changed
+
+    def _restart(self):
+        self.document.abortTransaction()
+        self._restore_changes()
+        self.document.openTransaction(self.label)
 
     # -- ending the session ------------------------------------------------
     def commit(self):
         """Write the previewed transformation into the document."""
         self._check_active()
-        self.document.openTransaction(self.label)
-        for obj in self.objects:
-            # the preview is already showing the transformation; writing it
-            # through the same composition makes it permanent
-            obj.Placement = self.transform * obj.Placement
-        self.document.recompute()
         self.document.commitTransaction()
         self._active = False
         gui_utils.select(self.objects)
@@ -113,8 +126,8 @@ class PreviewSession:
         """Put every object back the way it was when the session opened."""
         if not self._active:
             return self.objects
-        for obj in self.objects:
-            obj.Placement = self.original_placement(obj)
+        self.document.abortTransaction()
+        self._restore_changes()
         self._active = False
         return self.objects
 
