@@ -135,3 +135,44 @@ class TestPreviewTransactions(unittest.TestCase):
         preview.commit()
         with self.assertRaises(RuntimeError):
             preview.scale(App.Vector(2, 2, 2))
+
+    def test_pending_wire_edits_survive_undo_followed_by_a_placement_edit(self):
+        self.base.Points = [App.Vector(0, 0, 0), App.Vector(2, 0, 0),
+                            App.Vector(2, 3, 0), App.Vector(0, 3, 0)]
+        original = state(self.doc)
+        preview = begin_preview(self.base)
+        preview.move(App.Vector(5, 0, 0))
+        preview.commit()
+        self.assertAlmostEqual(self.base.Area, 6)
+        self.doc.undo()
+        self.assertEqual(state(self.doc), original)
+        self.base.Placement.move(App.Vector(1, 0, 0))
+        self.doc.recompute()
+        self.assertAlmostEqual(self.base.Area, 6)
+        self.assertAlmostEqual(self.outer.Shape.Area, 24)
+        self.assertAlmostEqual(self.base.Shape.BoundBox.XMax, 3)
+
+    def test_a_frozen_document_rejects_preview_without_opening_a_transaction(self):
+        self.doc.RecomputesFrozen = True
+        original = state(self.doc)
+        with self.assertRaisesRegex(RuntimeError, "recomputes"):
+            begin_preview(self.base)
+        self.assertEqual(state(self.doc), original)
+        self.assertIsNone(self.doc._open)
+
+    def test_freezing_during_preview_aborts_on_update_or_commit(self):
+        for operation in [lambda preview: preview.move(App.Vector(1, 0, 0)),
+                          lambda preview: preview.scale(App.Vector(2, 2, 2)),
+                          lambda preview: preview.commit()]:
+            with self.subTest(operation=operation):
+                self.doc.RecomputesFrozen = False
+                original = state(self.doc)
+                preview = begin_preview(self.base)
+                preview.move(App.Vector(0, 0, 7))
+                self.doc.RecomputesFrozen = True
+                with self.assertRaisesRegex(RuntimeError, "frozen"):
+                    operation(preview)
+                self.assertFalse(preview.is_active)
+                self.assertEqual(state(self.doc), original)
+                self.assertIsNone(self.doc._open)
+                self.assertEqual(self.doc.UndoNames, [])

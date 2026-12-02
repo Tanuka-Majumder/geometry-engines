@@ -39,6 +39,8 @@ class PreviewSession:
         self.document = self.objects[0].Document
         if any(obj.Document is not self.document for obj in self.objects):
             raise ValueError("All preview objects must belong to the same document.")
+        if self.document.RecomputesFrozen:
+            raise RuntimeError("Enable document recomputes before starting a preview.")
         if getattr(self.document, "_open", None) is not None:
             raise RuntimeError("Finish the current document transaction before starting a preview.")
         self.transform = App.Placement()
@@ -134,6 +136,9 @@ class PreviewSession:
     def _check_active(self):
         if not self._active:
             raise RuntimeError("This preview session has already ended.")
+        if self.document.RecomputesFrozen:
+            self.cancel()
+            raise RuntimeError("Preview cancelled because document recomputes are frozen.")
 
 
 def begin_preview(objects, label="Preview"):

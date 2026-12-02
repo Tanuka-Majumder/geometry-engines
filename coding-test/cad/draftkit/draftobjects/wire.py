@@ -44,9 +44,8 @@ class Wire(DraftObject):
         self.props_changed_store(prop)
 
     def execute(self, obj):
-        if self.props_changed_placement_only():
-            self.props_changed_clear()
-            return
+        # Undo restores properties but not the proxy's change history. Rebuild
+        # from Points even if a subsequent edit only changed Placement.
         pts = list(obj.Points)
         shape = Part.makePolygon(pts, closed=bool(obj.Closed))
         obj.Shape = shape
