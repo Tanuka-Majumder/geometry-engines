@@ -142,12 +142,12 @@ export function describeShape(shape, cond, fmt = {}) {
   const lf = n2(c.perimeter_lf || 0);
   switch (shape.measure_role) {
     case "count":
-      return `${tag} - ${c.count || 1} EA`;
+      return `${tag} - ${c.count ?? 1} EA`;
     case "deduct":
       return `${tag} - -${area} SF deduct`;
     case "surface_area": {
-      const h = (numOrNull(shape.height_ft) ?? Number(cond?.height_ft)) || 0;
-      return `${tag} - ${area} SF wall (${lf} LF x ${n2(h)} ft)`;
+      const h = wallHeightFt(shape, cond);
+      return `${tag} - ${area} SF wall (${lf} LF x ${n2(h)} ft; ${wallHeightSource(shape)})`;
     }
     case "linear":
       return `${tag} - ${lf} LF${Number(c.area_sf) > 0 ? ` - ${area} SF border` : ""}`;

@@ -9,7 +9,7 @@
 //   - what an operation reports is what the canvas would show. If the two can
 //     disagree, the operation is wrong.
 
-import { priceShape, describeShape } from "./pricing.js";
+import { priceShape, describeShape, wallHeightFt, wallHeightSource } from "./pricing.js";
 import { repriceSheet } from "./recalibrate.js";
 import { rollUpConditions, rollUpBySheet, grandTotals } from "./rollup.js";
 import { setWallHeight, clearWallHeight, changeConditionHeight, duplicateShape } from "./editing.js";
@@ -181,7 +181,7 @@ export class Session {
           label: s.label,
           computed: s.computed,
           ...(s.measure_role === "surface_area"
-            ? { height_ft: Number(cond?.height_ft) || 0 }
+            ? { height_ft: wallHeightFt(s, cond), height_source: wallHeightSource(s) }
             : {}),
           describe: describeShape(s, cond),
         };
