@@ -119,3 +119,40 @@ test("duplicating a measurement adds one to the sheet", () => {
   assert.equal(ids.length, 1);
   assert.equal(session.shapes.length, before + 1);
 });
+
+test("invalid roles and coordinates fail before adding a measurement", () => {
+  const { session } = Session.load(demo());
+  const before = session.save();
+  const input = { sheet_id: "A101", condition_id: "c-wall", measure_role: "surface_area",
+    verts_norm: [[0, 0], [0.3, 0]] };
+  for (const override of [
+    { measure_role: "wall" }, { verts_norm: [[0, 0]] },
+    { verts_norm: [[0, 0], [NaN, 0]] }, { verts_norm: [[0, 0], [Infinity, 0]] },
+    { verts_norm: [[0, 0], [1.1, 0]] }, { verts_norm: [[0, 0], ["0.3", 0]] },
+    { verts_norm: [[0, 0], null] }, { height_ft: -1 },
+    { measure_role: "floor_area", verts_norm: [[0, 0], [0.3, 0]] },
+  ]) {
+    assert.throws(() => session.commit_measurement({ ...input, ...override }), UserError);
+    assert.deepEqual(session.save(), before);
+  }
+});
+
+test("committed geometry cannot be changed by mutating the caller's vertices", () => {
+  const { session } = Session.load(demo());
+  const points = [[0, 0], [0.3, 0]];
+  const created = session.commit_measurement({ sheet_id: "A101", condition_id: "c-wall",
+    measure_role: "surface_area", verts_norm: points });
+  points[1][0] = 0.9;
+  assert.deepEqual(session.shape(created.id).verts_norm, [[0, 0], [0.3, 0]]);
+});
+
+test("invalid height edits return UserError and leave the session unchanged", () => {
+  const { session } = Session.load(demo());
+  const wall = session.shapes.find((shape) => shape.measure_role === "surface_area");
+  const before = session.save();
+  for (const height of [-1, Infinity, "invalid", null, false]) {
+    assert.throws(() => session.set_measurement_height({ shape_id: wall.id, height }), UserError);
+    assert.throws(() => session.set_condition_height({ condition_id: wall.condition_id, height }), UserError);
+    assert.deepEqual(session.save(), before);
+  }
+});

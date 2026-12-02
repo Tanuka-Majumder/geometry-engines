@@ -15,9 +15,17 @@ import { rollUpConditions, rollUpBySheet, grandTotals } from "./rollup.js";
 import { setWallHeight, clearWallHeight, changeConditionHeight, duplicateShape } from "./editing.js";
 import { buildTakeoffDocument, parseTakeoffDocument, healDocument } from "./document.js";
 import { scaleFromLabel, scaleFromCalibration, scaleFromRatio, describeScale } from "./scale.js";
-import { mintId } from "./model.js";
+import { mintId, isRole } from "./model.js";
 
 export class UserError extends Error {}
+
+function runEdit(edit) {
+  try {
+    return edit();
+  } catch (error) {
+    throw new UserError(error.message);
+  }
+}
 
 /** An in-memory project the tools operate on. */
 export class Session {
@@ -97,24 +105,31 @@ export class Session {
   commit_measurement({ sheet_id, condition_id, measure_role, verts_norm, label, height_ft }) {
     const sheet = this.sheet(sheet_id);
     const cond = this.condition(condition_id);
-    if (!Array.isArray(verts_norm) || verts_norm.length < 1) {
-      throw new UserError("verts_norm must carry at least one vertex.");
+    if (!isRole(measure_role)) throw new UserError(`Unknown measurement role "${measure_role}".`);
+    const minVertices = measure_role === "count" ? 1
+      : ["linear", "surface_area"].includes(measure_role) ? 2 : 3;
+    if (!Array.isArray(verts_norm) || verts_norm.length < minVertices) {
+      throw new UserError(`verts_norm must carry at least ${minVertices} vertices for ${measure_role}.`);
+    }
+    if (verts_norm.some((point) => !Array.isArray(point) || point.length !== 2 ||
+        point.some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1))) {
+      throw new UserError("Each vertex must contain two finite coordinates between 0 and 1.");
     }
     const shape = {
       id: mintId("shp"),
       sheet_id,
       condition_id,
       measure_role,
-      verts_norm,
+      verts_norm: verts_norm.map((point) => [...point]),
       ...(label ? { label } : {}),
       ...(height_ft !== undefined ? { height_ft, height_source: "override" } : {}),
       origin: { method: "agent_v1", actor: "agent", reviewed: false },
     };
     if (height_ft !== undefined) {
-      const priced = setWallHeight(shape, height_ft, sheet, cond);
+      const priced = runEdit(() => setWallHeight(shape, height_ft, sheet, cond));
       Object.assign(shape, priced);
     } else {
-      shape.computed = priceShape(shape, sheet.dims, sheet.feet_per_px, cond);
+      shape.computed = runEdit(() => priceShape(shape, sheet.dims, sheet.feet_per_px, cond));
     }
     this.shapes.push(shape);
     return { id: shape.id, computed: shape.computed };
@@ -131,7 +146,7 @@ export class Session {
       throw new UserError("Provide a wall height.");
     }
     const feet = this.units === "metric" ? Number(height) / 0.3048 : Number(height);
-    const next = setWallHeight(shape, feet, sheet, cond);
+    const next = runEdit(() => setWallHeight(shape, feet, sheet, cond));
     this.shapes = this.shapes.map((s) => (s.id === shape_id ? next : s));
     return { id: shape_id, computed: next.computed };
   }
@@ -141,7 +156,7 @@ export class Session {
     const shape = this.shape(shape_id);
     const sheet = this.sheet(shape.sheet_id);
     const cond = this.condition(shape.condition_id);
-    const next = clearWallHeight(shape, sheet, cond);
+    const next = runEdit(() => clearWallHeight(shape, sheet, cond));
     this.shapes = this.shapes.map((s) => (s.id === shape_id ? next : s));
     return { id: shape_id, computed: next.computed };
   }
@@ -152,7 +167,7 @@ export class Session {
       throw new UserError("Provide a condition height.");
     }
     const feet = this.units === "metric" ? Number(height) / 0.3048 : Number(height);
-    const res = changeConditionHeight(this.conditions, this.shapes, condition_id, feet, this.sheets);
+    const res = runEdit(() => changeConditionHeight(this.conditions, this.shapes, condition_id, feet, this.sheets));
     this.conditions = res.conditions;
     this.shapes = res.shapes;
     return { condition_id, height_ft: feet };
