@@ -26,8 +26,8 @@ test("uncalibrated measurements remain unknown through reporting and saving", ()
   assert.equal(report.totals.unmeasured_count, 1);
   assert.equal(report.conditions[0].materials[0].qty, null);
   assert.ok(wallScheduleToCsv(session.shapes, session.conditions).endsWith("A,P,,,9,,condition,unmeasured"));
-  assert.ok(conditionRowsToCsv(report.conditions).endsWith("incomplete"));
-  assert.ok(sheetRowsToCsv(report.by_sheet).endsWith("incomplete"));
+  assert.ok(conditionRowsToCsv(report.conditions).endsWith("incomplete,0"));
+  assert.ok(sheetRowsToCsv(report.by_sheet).endsWith("incomplete,0"));
   const loaded = Session.load(JSON.parse(JSON.stringify(session.save()))).session;
   assert.deepEqual(loaded.shape(created.id).computed, {});
   loaded.set_sheet_scale({ sheet_id: "A", calibrate: { feet: 10, pixels: 100 } });

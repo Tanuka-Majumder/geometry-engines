@@ -25,7 +25,7 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
   out.push(row([
     "Finish", "Measurements", "Multiplier", "Waste %",
     `Floor ${A}`, `Wall ${A}`, `Border ${A}`, `Total ${A}`,
-    `Linear ${L}`, "Count EA", `Order ${A}`, "Status",
+    `Linear ${L}`, "Count EA", `Order ${A}`, "Status", `Wall length ${L}`,
   ]));
   for (const r of rows) {
     out.push(row([
@@ -38,6 +38,7 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
       r.ea,
       round2(areaVal(r.total_sf_net, units)),
       r.complete === false ? "incomplete" : "complete",
+      round2(lenVal(r.wall_lf ?? 0, units)),
     ]));
   }
   return out.join("\n");
@@ -77,7 +78,7 @@ export function wallScheduleToCsv(shapes, conditions, { units = "imperial" } = {
 export function sheetRowsToCsv(rows, { units = "imperial" } = {}) {
   const A = areaUnit(units);
   const L = lenUnit(units);
-  const out = [row(["Sheet", "Finish", `Floor ${A}`, `Wall ${A}`, `Linear ${L}`, "Count EA", "Status"])];
+  const out = [row(["Sheet", "Finish", `Floor ${A}`, `Wall ${A}`, `Linear ${L}`, "Count EA", "Status", `Wall length ${L}`])];
   for (const r of rows) {
     out.push(row([
       r.sheet_id, r.finish_tag,
@@ -86,6 +87,7 @@ export function sheetRowsToCsv(rows, { units = "imperial" } = {}) {
       round2(lenVal(r.lf, units)),
       r.ea,
       r.complete === false ? "incomplete" : "complete",
+      round2(lenVal(r.wall_lf ?? 0, units)),
     ]));
   }
   return out.join("\n");

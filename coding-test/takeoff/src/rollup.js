@@ -2,7 +2,7 @@
 //
 //   floor_area    -> adds to floor SF
 //   deduct        -> subtracts from floor SF
-//   surface_area  -> adds to wall SF
+//   surface_area  -> adds to wall SF and wall LF
 //   linear        -> adds to LF, and (when the condition has a thickness)
 //                    border SF
 //   count         -> adds to EA
@@ -35,6 +35,7 @@ export function accumulateRole(acc, shape) {
       break;
     case "surface_area":
       acc.wall += Number(c.area_sf) || 0;
+      acc.wallLf = (acc.wallLf || 0) + (Number(c.perimeter_lf) || 0);
       break;
     case "linear":
       acc.lf += Number(c.perimeter_lf) || 0;
@@ -61,12 +62,13 @@ export function rollUpConditions(conditions, shapes) {
     const inconsistentCount = statuses.filter((status) => status === "inconsistent").length;
     const complete = unmeasuredCount === 0 && inconsistentCount === 0;
 
-    const acc = { floor: 0, wall: 0, border: 0, lf: 0, ea: 0 };
+    const acc = { floor: 0, wall: 0, wallLf: 0, border: 0, lf: 0, ea: 0 };
     for (const s of cs) accumulateRole(acc, s);
 
-    let { floor, wall, border, lf, ea } = acc;
+    let { floor, wall, wallLf, border, lf, ea } = acc;
     floor *= mult;
     wall *= mult;
+    wallLf *= mult;
     border *= mult;
     lf *= mult;
     ea *= mult;
@@ -79,9 +81,9 @@ export function rollUpConditions(conditions, shapes) {
       .map((m) => {
         const per = Math.max(0, Number(m.per) || 0);
         const basisVal =
-          m.basis === "linear" ? lf : m.basis === "count" ? ea : total;
+          m.basis === "linear" ? lf + wallLf : m.basis === "count" ? ea : total;
         let qty = per > 0 ? basisVal / per : 0;
-        qty = m.round === false ? round2(qty) : Math.ceil(qty - 1e-9);
+        qty = m.round === false ? round2(qty) : qty === 0 ? 0 : Math.max(1, Math.ceil(qty - 1e-9));
         return {
           name: m.name,
           unit: m.unit || "",
@@ -108,6 +110,7 @@ export function rollUpConditions(conditions, shapes) {
       complete,
       floor_sf: round2(floor),
       wall_sf: round2(wall),
+      wall_lf: round2(wallLf),
       border_sf: round2(border),
       lf: round2(lf),
       ea,
@@ -115,6 +118,7 @@ export function rollUpConditions(conditions, shapes) {
       // waste-adjusted (order quantities)
       floor_sf_net: round2(floor * w),
       wall_sf_net: round2(wall * w),
+      wall_lf_net: round2(wallLf * w),
       border_sf_net: round2(border * w),
       lf_net: round2(lf * w),
       total_sf_net: round2(total * w),
@@ -148,7 +152,7 @@ export function rollUpBySheet(conditions, shapes) {
 /** Project-wide totals across every condition row. */
 export function grandTotals(rows) {
   const t = {
-    floor_sf: 0, wall_sf: 0, border_sf: 0, lf: 0, ea: 0,
+    floor_sf: 0, wall_sf: 0, wall_lf: 0, border_sf: 0, lf: 0, ea: 0,
     total_sf: 0, total_sf_net: 0, sy_net: 0,
   };
   for (const r of rows || []) {
