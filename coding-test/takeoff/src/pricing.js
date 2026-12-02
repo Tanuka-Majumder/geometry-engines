@@ -9,7 +9,13 @@
 // state for itself.
 
 import { ringMetrics, runLength, ringWithVoidsMetrics, toPixels } from "./geometry.js";
-import { numOrNull, isFiniteNum } from "./num.js";
+import { numOrNull, isFiniteNum, assertFiniteNumbers } from "./num.js";
+
+function checkedMetrics(metrics) {
+  assertFiniteNumbers(metrics, "Measurement");
+  if (Object.values(metrics).some((value) => value < 0)) throw new RangeError("Measurement quantities cannot be negative.");
+  return metrics;
+}
 
 /**
  * The vertical legs a linear run carries: rise and drop, in feet.
@@ -46,7 +52,7 @@ export function linearVerticalFt(shape, cond) {
 export function wallHeightFt(shape, cond) {
   const height = wallHeightSource(shape) === "override" ? shape.height_ft : cond?.height_ft;
   const value = numOrNull(height);
-  if (value == null && wallHeightSource(shape) === "condition") return 0;
+  if ((height == null || height === "") && wallHeightSource(shape) === "condition") return 0;
   if (value == null || value < 0) throw new Error("A wall height must be finite and non-negative.");
   return value;
 }
@@ -73,7 +79,7 @@ export function priceShape(shape, dims, feetPerPx, cond) {
   if (shape.measure_role === "surface_area") {
     const h = wallHeightFt(shape, cond);
     const LF = runLength(pts) * u;
-    return { area_sf: +(LF * h).toFixed(2), perimeter_lf: +LF.toFixed(2) };
+    return checkedMetrics({ area_sf: +(LF * h).toFixed(2), perimeter_lf: +LF.toFixed(2) });
   }
 
   if (shape.measure_role === "linear") {
@@ -88,11 +94,11 @@ export function priceShape(shape, dims, feetPerPx, cond) {
     const vert = rise + drop;
     const LF = plan + vert;
     const tIn = Number(cond?.thickness_in) || 0;
-    return {
+    return checkedMetrics({
       perimeter_lf: +LF.toFixed(2),
       area_sf: tIn > 0 ? +((LF * tIn) / 12).toFixed(2) : 0,
       ...(vert > 0 ? { plan_lf: +plan.toFixed(2), vertical_lf: +vert.toFixed(2) } : {}),
-    };
+    });
   }
 
   // floor_area / deduct. A shape carrying `verts_norm_voids` (a reconciled
@@ -101,10 +107,10 @@ export function priceShape(shape, dims, feetPerPx, cond) {
   // geometry rather than silently reverting to the un-voided outer ring.
   const voidsPx = (shape.verts_norm_voids || []).map((ring) => toPixels(ring, dims));
   const met = voidsPx.length ? ringWithVoidsMetrics(pts, voidsPx) : ringMetrics(pts);
-  return {
+  return checkedMetrics({
     area_sf: +(met.area * u * u).toFixed(2),
     perimeter_lf: +(met.perim * u).toFixed(2),
-  };
+  });
 }
 
 /**

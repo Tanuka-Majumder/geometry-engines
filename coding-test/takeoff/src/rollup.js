@@ -18,7 +18,7 @@
 // figure "net". The names stay because the CSV headers and the versioned JSON
 // export keys must remain stable.
 
-import { round2 } from "./num.js";
+import { round2, assertFiniteNumbers } from "./num.js";
 import { wallHeightFt, wallHeightSource, measurementStatus } from "./pricing.js";
 
 /** Add one shape's contribution into an accumulator, by role. */
@@ -52,6 +52,7 @@ export function accumulateRole(acc, shape) {
 
 /** One roll-up row per condition. */
 export function rollUpConditions(conditions, shapes) {
+  assertFiniteNumbers({ conditions, shapes }, "Report inputs");
   return (conditions || []).map((c) => {
     const mult = c.multiplier || 1;
     const waste = Math.max(0, Number(c.waste_pct) || 0);
@@ -83,6 +84,7 @@ export function rollUpConditions(conditions, shapes) {
         const basisVal =
           m.basis === "linear" ? lf + wallLf : m.basis === "count" ? ea : total;
         let qty = per > 0 ? basisVal / per : 0;
+        if (!Number.isFinite(qty) || qty < 0) throw new RangeError("Material quantity must be finite and non-negative.");
         qty = m.round === false ? round2(qty) : qty === 0 ? 0 : Math.max(1, Math.ceil(qty - 1e-9));
         return {
           name: m.name,
@@ -96,7 +98,7 @@ export function rollUpConditions(conditions, shapes) {
         };
       });
 
-    return {
+    const row = {
       id: c.id,
       finish_tag: c.finish_tag,
       color: c.color,
@@ -125,6 +127,8 @@ export function rollUpConditions(conditions, shapes) {
       sy_net: round2((total * w) / 9),
       materials,
     };
+    assertFiniteNumbers(row, "Condition totals");
+    return row;
   });
 }
 

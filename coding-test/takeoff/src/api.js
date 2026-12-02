@@ -67,10 +67,10 @@ export class Session {
     if (given.length !== 1) {
       throw new UserError("Provide exactly one of: label, calibrate, ratio.");
     }
-    const resolved =
+    const resolved = runEdit(() =>
       label !== undefined ? scaleFromLabel(label)
       : calibrate !== undefined ? scaleFromCalibration(calibrate)
-      : scaleFromRatio(ratio);
+      : scaleFromRatio(ratio));
     if (!resolved) throw new UserError("Could not read that as a drawing scale.");
 
     const prev = sheet.feet_per_px;
@@ -83,7 +83,7 @@ export class Session {
         "This sheet carries human-reviewed measurements. Recalibrate it in the canvas.",
       );
     }
-    const repriced = repriceSheet(onSheet, sheet.dims, resolved.feet_per_px, this.conditions, prev);
+    const repriced = runEdit(() => repriceSheet(onSheet, sheet.dims, resolved.feet_per_px, this.conditions, prev));
     const byId = new Map(repriced.map((s) => [s.id, s]));
     this.shapes = this.shapes.map((s) => byId.get(s.id) ?? s);
 
@@ -176,7 +176,7 @@ export class Session {
   duplicate_measurement({ shape_id }) {
     const shape = this.shape(shape_id);
     const sheet = this.sheet(shape.sheet_id);
-    const made = duplicateShape(shape, sheet, this.conditions);
+    const made = runEdit(() => duplicateShape(shape, sheet, this.conditions));
     this.shapes.push(...made);
     return { ids: made.map((s) => s.id) };
   }

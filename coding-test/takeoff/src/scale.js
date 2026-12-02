@@ -136,7 +136,9 @@ export function scaleFromCalibration({ feet, pixels }) {
   const f = Number(feet);
   const p = Number(pixels);
   if (!Number.isFinite(f) || !Number.isFinite(p) || f <= 0 || p <= 0) return null;
-  return { feet_per_px: f / p, label: null, source: "calibrated" };
+  const feet_per_px = f / p;
+  if (!Number.isFinite(feet_per_px) || feet_per_px <= 0) return null;
+  return { feet_per_px, label: null, source: "calibrated" };
 }
 
 /**
@@ -149,6 +151,7 @@ export function scaleFromRatio(r) {
   // one paper inch is n real inches, i.e. n/12 real feet, over the number of
   // pixels a paper inch occupies
   const feet_per_px = ratio(n);
+  if (!Number.isFinite(feet_per_px) || feet_per_px <= 0) return null;
   return { feet_per_px, label: `1:${n}`, source: "imported" };
 }
 

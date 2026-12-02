@@ -4,7 +4,7 @@
 // rename or reorder. Values are written in the project's display unit
 // system; the engine's internals stay in feet.
 
-import { round2 } from "./num.js";
+import { round2, assertFiniteNumbers } from "./num.js";
 import { wallHeightFt, wallHeightSource, measurementStatus } from "./pricing.js";
 import { areaVal, areaUnit, lenVal, lenUnit, heightVal, heightUnit } from "./units.js";
 
@@ -18,6 +18,7 @@ const row = (cells) => cells.map(csvEsc).join(",");
 
 /** The condition roll-up, one row per condition. */
 export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" } = {}) {
+  assertFiniteNumbers(rows, "CSV quantities");
   const A = areaUnit(units);
   const L = lenUnit(units);
   const out = [];
@@ -36,7 +37,7 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
       round2(areaVal(r.total_sf, units)),
       round2(lenVal(r.lf, units)),
       r.ea,
-      round2(areaVal(r.total_sf_net, units)),
+      r.complete === false ? "" : round2(areaVal(r.total_sf_net, units)),
       r.complete === false ? "incomplete" : "complete",
       round2(lenVal(r.wall_lf ?? 0, units)),
     ]));
@@ -50,6 +51,7 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
  * the drawing.
  */
 export function wallScheduleToCsv(shapes, conditions, { units = "imperial" } = {}) {
+  assertFiniteNumbers({ shapes, conditions }, "CSV quantities");
   const condById = new Map((conditions || []).map((c) => [c.id, c]));
   const A = areaUnit(units);
   const L = lenUnit(units);
@@ -76,6 +78,7 @@ export function wallScheduleToCsv(shapes, conditions, { units = "imperial" } = {
 
 /** The per-sheet breakdown. */
 export function sheetRowsToCsv(rows, { units = "imperial" } = {}) {
+  assertFiniteNumbers(rows, "CSV quantities");
   const A = areaUnit(units);
   const L = lenUnit(units);
   const out = [row(["Sheet", "Finish", `Floor ${A}`, `Wall ${A}`, `Linear ${L}`, "Count EA", "Status", `Wall length ${L}`])];

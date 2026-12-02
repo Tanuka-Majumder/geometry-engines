@@ -15,6 +15,7 @@ import { priceShape, needsMetrics, wallHeightSource, wallHeightFt } from "./pric
 import { runLength, toPixels } from "./geometry.js";
 import { repairConditionMultipliers } from "./multiplier.js";
 import { validateShape, validateCondition } from "./model.js";
+import { assertFiniteNumbers } from "./num.js";
 
 /** The condition keys a saved document carries. */
 const CONDITION_KEYS = [
@@ -73,6 +74,7 @@ export function buildTakeoffDocument({
   conditions = [],
   shapes = [],
 } = {}) {
+  assertFiniteNumbers({ sheets, conditions, shapes }, "Project");
   return {
     schema: TAKEOFF_SCHEMA,
     project_name: projectName,
@@ -187,7 +189,10 @@ export function healDocument(doc) {
 }
 
 /** Serialize to the JSON text that actually lands on disk. */
-export const toJson = (doc) => JSON.stringify(doc, null, 2);
+export function toJson(doc) {
+  assertFiniteNumbers(doc, "Project");
+  return JSON.stringify(doc, null, 2);
+}
 
 /** Parse JSON text from disk and run it through `parseTakeoffDocument`. */
 export function fromJson(text) {
