@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { Session } from "../src/api.js";
 import { buildTakeoffDocument, fromJson, toJson, parseTakeoffDocument } from "../src/document.js";
 import { TAKEOFF_SCHEMA } from "../src/constants.js";
+import { measurementBreakdown } from "../src/rollup.js";
+import { wallScheduleToCsv } from "../src/exportCsv.js";
 
 const sheet = { sheet_id: "A", dims: { w: 1000, h: 1000 }, feet_per_px: 0.1 };
 const condition = { id: "paint", finish_tag: "P-1", height_ft: 9 };
@@ -119,4 +121,36 @@ test("unrecoverable legacy geometry keeps its quantity and reports the mismatch"
   ]));
   assert.deepEqual(session.shape("wall").computed, wall.computed);
   assert.match(notes[0], /disagrees with its geometry/);
+});
+
+test("legacy height inference uses the saved length and reports conflicting geometry", () => {
+  const raw = document([{ ...wall, computed: { area_sf: 180, perimeter_lf: 10 } }]);
+  const { session, notes } = Session.load(raw);
+  assert.equal(session.shape("wall").height_ft, 18);
+  assert.deepEqual(session.shape("wall").computed, { area_sf: 180, perimeter_lf: 10 });
+  assert.ok(notes.some((note) => /saved length disagrees/.test(note)));
+  assert.ok(session.list_measurements()[0].describe.includes("10.00 LF x 18.00 ft"));
+  const [row] = measurementBreakdown(session.shapes, "paint", condition);
+  assert.equal(row.lf * row.h, row.sf);
+  assert.ok(wallScheduleToCsv(session.shapes, session.conditions).endsWith("A,P-1,,10,18,180,override"));
+  const loaded = Session.load(JSON.parse(JSON.stringify(session.save()))).session;
+  assert.deepEqual(loaded.list_measurements(), session.list_measurements());
+  loaded.set_sheet_scale({ sheet_id: "A", calibrate: { feet: 20, pixels: 100 } });
+  assert.deepEqual(loaded.shape("wall").computed, { area_sf: 1080, perimeter_lf: 60 });
+});
+
+test("legacy height can be recovered from saved quantities without a sheet scale", () => {
+  const raw = document([{ ...wall, computed: { area_sf: 180, perimeter_lf: 10 } }]);
+  raw.sheets = [{ ...sheet, feet_per_px: null }];
+  const { session } = Session.load(raw);
+  assert.equal(session.shape("wall").height_ft, 18);
+  assert.equal(session.shape("wall").computed.area_sf, 180);
+});
+
+test("normal quantity rounding does not turn an inherited wall into an override", () => {
+  const raw = document([{ ...wall, verts_norm: [[0, 0], [1 / 3, 0]],
+    computed: { area_sf: 300, perimeter_lf: 33.33 } }]);
+  const { session, notes } = Session.load(raw);
+  assert.equal(session.shape("wall").height_source, "condition");
+  assert.deepEqual(notes, []);
 });

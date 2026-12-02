@@ -11,7 +11,7 @@
 //      moving. Fields gained since are absent, not wrong.
 
 import { TAKEOFF_SCHEMA } from "./constants.js";
-import { priceShape, needsMetrics, wallHeightSource } from "./pricing.js";
+import { priceShape, needsMetrics, wallHeightSource, wallHeightFt } from "./pricing.js";
 import { runLength, toPixels } from "./geometry.js";
 import { repairConditionMultipliers } from "./multiplier.js";
 import { validateShape, validateCondition } from "./model.js";
@@ -41,18 +41,27 @@ function migrateWallHeight(shape, sheet, condition, notes) {
   shape.height_ft = shape.height_source === "override" ? Number(shape.height_ft) : null;
 
   const area = shape.computed?.area_sf;
-  if (typeof area !== "number" || !Number.isFinite(area) || area < 0 || !sheet?.feet_per_px) return;
-  const expected = priceShape(shape, sheet.dims, sheet.feet_per_px, condition);
-  if (expected.area_sf === area) return;
+  if (typeof area !== "number" || !Number.isFinite(area) || area < 0) return;
+  const geometricLength = sheet?.feet_per_px > 0
+    ? runLength(toPixels(shape.verts_norm, sheet.dims)) * sheet.feet_per_px : null;
+  const savedLength = shape.computed?.perimeter_lf;
+  const hasSavedLength = typeof savedLength === "number" && Number.isFinite(savedLength) && savedLength >= 0;
+  // The saved area and length describe the same measurement. Do not combine
+  // its area with a newly measured length when inferring the historical height.
+  const length = hasSavedLength ? savedLength : geometricLength;
+  if (hasSavedLength && geometricLength != null && Math.abs(savedLength - geometricLength) > 0.005000001) {
+    notes.push(`Wall ${shape.id}: saved length disagrees with its geometry; kept the saved quantities.`);
+  }
+  const height = wallHeightFt(shape, condition);
+  const roundingTolerance = 0.005 * (1 + height) + 1e-9;
+  if (length != null && Math.abs(area - length * height) <= roundingTolerance) return;
 
-  const length = runLength(toPixels(shape.verts_norm, sheet.dims)) * sheet.feet_per_px;
   if (length > 0 && Number.isFinite(length) && Number.isFinite(area / length)) {
-    // Preserve the old quantity when its height no longer matches the default.
     shape.height_ft = area / length;
     shape.height_source = "override";
     notes.push(`Wall ${shape.id}: preserved its saved area as a height override.`);
   } else {
-    notes.push(`Wall ${shape.id}: saved area disagrees with its geometry; kept the saved quantity.`);
+    notes.push(`Wall ${shape.id}: saved area cannot be reconciled with its length; kept the saved quantity.`);
   }
 }
 
