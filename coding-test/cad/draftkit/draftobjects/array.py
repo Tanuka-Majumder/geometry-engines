@@ -46,6 +46,7 @@ class Array(DraftLink):
         `Count` arrived in v0.21 and `PlacementList` (for a non-link array) in
         v1.1. A file that already carries both needs nothing.
         """
+        super().onDocumentRestored(obj)
         if hasattr(obj, "Count") and hasattr(obj, "PlacementList"):
             return
 
@@ -202,7 +203,8 @@ class Array(DraftLink):
     # -- recompute ---------------------------------------------------------
     def execute(self, obj):
         """Derive the placements and publish the shape."""
-        if self.props_changed_placement_only() or not obj.Base:
+        if not obj.Base:
+            self.buildShape(obj, obj.Placement, [])
             self.props_changed_clear()
             return
 
@@ -273,12 +275,13 @@ def polar_placements(base_placement, center, angle, number, axis, axisvector):
     The elements cover `angle` degrees about `axis` through `center`, starting
     at the base object.
     """
+    if number <= 0:
+        return []
     placements = [base_placement.copy()]
-
-    if number == 0:
+    if number == 1:
         return placements
 
-    if angle == 360:
+    if abs(angle) == 360:
         fraction = float(angle) / number
     else:
         fraction = float(angle) / (number - 1)
@@ -309,6 +312,12 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
     as fit at `tan_distance` apart, rounded down to a whole multiple of
     `symmetry`.
     """
+    if circle_number <= 0:
+        return []
+    if not math.isfinite(float(tan_distance)) or tan_distance <= 0:
+        raise ValueError("Tangential distance must be finite and greater than zero.")
+    if not math.isfinite(float(r_distance)) or r_distance < 0:
+        raise ValueError("Radial distance must be finite and non-negative.")
     symmetry = max(1, symmetry)
     lead = (0, 1, 0)
 
@@ -331,9 +340,7 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
         for ycount in range(0, n):
             npl = base_placement.copy()
             npl.translate(trans)
-            npl.rotate(npl.Rotation.inverted().multVec(center - trans),
-                       axis,
-                       ycount * angle)
+            npl.rotate(center, axis, ycount * angle, comp=True)
             placements.append(npl)
 
     return placements

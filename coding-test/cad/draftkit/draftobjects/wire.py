@@ -48,9 +48,6 @@ class Wire(DraftObject):
             self.props_changed_clear()
             return
         pts = list(obj.Points)
-        if len(pts) < 2:
-            self.props_changed_clear()
-            return
         shape = Part.makePolygon(pts, closed=bool(obj.Closed))
         obj.Shape = shape
         obj.Length = shape.Length
