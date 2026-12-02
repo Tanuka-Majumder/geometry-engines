@@ -23,7 +23,7 @@ test("readout, API, breakdown and CSV agree on wall height and source", () => {
   const listed = session.list_measurements();
   const breakdown = measurementBreakdown(session.shapes, "paint", session.conditions[0]);
   const lines = wallScheduleToCsv(session.shapes, session.conditions).split("\n");
-  assert.equal(lines[0], "Sheet,Finish,Label,Length LF,Height ft,Wall SF,Height source");
+  assert.equal(lines[0], "Sheet,Finish,Label,Length LF,Height ft,Wall SF,Height source,Status");
   for (const [index, height] of [10, 0, 12].entries()) {
     const source = index === 0 ? "condition" : "override";
     assert.equal(listed[index].height_ft, height);
@@ -33,7 +33,7 @@ test("readout, API, breakdown and CSV agree on wall height and source", () => {
     assert.equal(breakdown[index].h, height);
     assert.equal(breakdown[index].sf, 30 * height);
     assert.equal(breakdown[index].height_source, source);
-    assert.equal(lines[index + 1], `A,P-1,,30,${height},${30 * height},${source}`);
+    assert.equal(lines[index + 1], `A,P-1,,30,${height},${30 * height},${source},measured`);
   }
   const loaded = Session.load(JSON.parse(JSON.stringify(session.save()))).session;
   assert.deepEqual(loaded.list_measurements(), listed);
@@ -42,9 +42,9 @@ test("readout, API, breakdown and CSV agree on wall height and source", () => {
 test("metric CSV converts each wall's own height and preserves column order", () => {
   const session = project();
   const lines = wallScheduleToCsv(session.shapes, session.conditions, { units: "metric" }).split("\n");
-  assert.equal(lines[0], "Sheet,Finish,Label,Length m,Height m,Wall m2,Height source");
-  assert.equal(lines[2], "A,P-1,,9.14,0,0,override");
-  assert.equal(lines[3], "A,P-1,,9.14,3.66,33.45,override");
+  assert.equal(lines[0], "Sheet,Finish,Label,Length m,Height m,Wall m2,Height source,Status");
+  assert.equal(lines[2], "A,P-1,,9.14,0,0,override,measured");
+  assert.equal(lines[3], "A,P-1,,9.14,3.66,33.45,override,measured");
 });
 
 test("cleared heights and quoted labels survive reporting", () => {
@@ -52,7 +52,7 @@ test("cleared heights and quoted labels survive reporting", () => {
   session.clear_measurement_height({ shape_id: session.shapes[2].id });
   session.shapes[2].label = 'Room, "east"';
   const csv = wallScheduleToCsv(session.shapes, session.conditions);
-  assert.ok(csv.endsWith('A,P-1,"Room, ""east""",30,9,270,condition'));
+  assert.ok(csv.endsWith('A,P-1,"Room, ""east""",30,9,270,condition,measured'));
   assert.equal(session.list_measurements()[2].height_source, "condition");
 });
 

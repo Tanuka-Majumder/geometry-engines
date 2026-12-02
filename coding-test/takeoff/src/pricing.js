@@ -9,7 +9,7 @@
 // state for itself.
 
 import { ringMetrics, runLength, ringWithVoidsMetrics, toPixels } from "./geometry.js";
-import { numOrNull } from "./num.js";
+import { numOrNull, isFiniteNum } from "./num.js";
 
 /**
  * The vertical legs a linear run carries: rise and drop, in feet.
@@ -64,10 +64,11 @@ export function wallHeightSource(shape) {
  *             plan_lf?: number, vertical_lf?: number }}
  */
 export function priceShape(shape, dims, feetPerPx, cond) {
-  const pts = toPixels(shape.verts_norm, dims);
-  const u = Number(feetPerPx) || 0;
-
   if (shape.measure_role === "count") return { count: 1 };
+  if (feetPerPx == null || feetPerPx === "") return {};
+  const u = Number(feetPerPx);
+  if (!Number.isFinite(u) || u <= 0) throw new Error("The sheet scale must be finite and positive.");
+  const pts = toPixels(shape.verts_norm, dims);
 
   if (shape.measure_role === "surface_area") {
     const h = wallHeightFt(shape, cond);
@@ -129,6 +130,22 @@ export function needsMetrics(shape) {
   }
 }
 
+/** Missing quantities are not measured zeroes; conflicting saved walls need review. */
+export function measurementStatus(shape, cond) {
+  const computed = shape.computed || {};
+  const fields = shape.measure_role === "count" ? ["count"]
+    : shape.measure_role === "linear" ? ["perimeter_lf"]
+    : shape.measure_role === "surface_area" ? ["area_sf", "perimeter_lf"] : ["area_sf"];
+  if (fields.some((field) => computed[field] == null)) return "unmeasured";
+  if (fields.some((field) => !isFiniteNum(computed[field]) || computed[field] < 0)) return "inconsistent";
+  if (shape.measure_role === "surface_area") {
+    const height = wallHeightFt(shape, cond);
+    const tolerance = 0.005 * (1 + height) + 1e-9;
+    if (Math.abs(computed.area_sf - computed.perimeter_lf * height) > tolerance) return "inconsistent";
+  }
+  return "measured";
+}
+
 /**
  * A one-line human description of what a shape measures -- the canvas readout
  * and the agent API's `describe` both render from this, so the two can never
@@ -140,6 +157,9 @@ export function describeShape(shape, cond, fmt = {}) {
   const n2 = fmt.n2 || ((v) => (Number(v) || 0).toFixed(2));
   const area = n2(c.area_sf || 0);
   const lf = n2(c.perimeter_lf || 0);
+  const status = measurementStatus(shape, cond);
+  if (status === "unmeasured") return `${tag} - not measured (${shape.measure_role})`;
+  if (status === "inconsistent") return `${tag} - saved quantities need review (${area} SF, ${lf} LF)`;
   switch (shape.measure_role) {
     case "count":
       return `${tag} - ${c.count ?? 1} EA`;

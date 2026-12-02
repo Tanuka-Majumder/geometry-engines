@@ -5,7 +5,7 @@
 // system; the engine's internals stay in feet.
 
 import { round2 } from "./num.js";
-import { wallHeightFt, wallHeightSource } from "./pricing.js";
+import { wallHeightFt, wallHeightSource, measurementStatus } from "./pricing.js";
 import { areaVal, areaUnit, lenVal, lenUnit, heightVal, heightUnit } from "./units.js";
 
 /** RFC-4180 field escaping. */
@@ -25,7 +25,7 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
   out.push(row([
     "Finish", "Measurements", "Multiplier", "Waste %",
     `Floor ${A}`, `Wall ${A}`, `Border ${A}`, `Total ${A}`,
-    `Linear ${L}`, "Count EA", `Order ${A}`,
+    `Linear ${L}`, "Count EA", `Order ${A}`, "Status",
   ]));
   for (const r of rows) {
     out.push(row([
@@ -37,6 +37,7 @@ export function conditionRowsToCsv(rows, { projectName = "", units = "imperial" 
       round2(lenVal(r.lf, units)),
       r.ea,
       round2(areaVal(r.total_sf_net, units)),
+      r.complete === false ? "incomplete" : "complete",
     ]));
   }
   return out.join("\n");
@@ -52,19 +53,21 @@ export function wallScheduleToCsv(shapes, conditions, { units = "imperial" } = {
   const A = areaUnit(units);
   const L = lenUnit(units);
   const H = heightUnit(units);
-  const out = [row(["Sheet", "Finish", "Label", `Length ${L}`, `Height ${H}`, `Wall ${A}`, "Height source"])];
+  const out = [row(["Sheet", "Finish", "Label", `Length ${L}`, `Height ${H}`, `Wall ${A}`, "Height source", "Status"])];
   for (const s of shapes || []) {
     if (s.measure_role !== "surface_area") continue;
     const cond = condById.get(s.condition_id);
     const c = s.computed || {};
+    const status = measurementStatus(s, cond);
     out.push(row([
       s.sheet_id,
       cond?.finish_tag || "",
       s.label || "",
-      round2(lenVal(Number(c.perimeter_lf) || 0, units)),
-      round2(heightVal(wallHeightFt(s, cond), units)),
-      round2(areaVal(Number(c.area_sf) || 0, units)),
+      c.perimeter_lf == null ? "" : round2(lenVal(c.perimeter_lf, units)),
+      status === "inconsistent" ? "" : round2(heightVal(wallHeightFt(s, cond), units)),
+      c.area_sf == null ? "" : round2(areaVal(c.area_sf, units)),
       wallHeightSource(s),
+      status,
     ]));
   }
   return out.join("\n");
@@ -74,7 +77,7 @@ export function wallScheduleToCsv(shapes, conditions, { units = "imperial" } = {
 export function sheetRowsToCsv(rows, { units = "imperial" } = {}) {
   const A = areaUnit(units);
   const L = lenUnit(units);
-  const out = [row(["Sheet", "Finish", `Floor ${A}`, `Wall ${A}`, `Linear ${L}`, "Count EA"])];
+  const out = [row(["Sheet", "Finish", `Floor ${A}`, `Wall ${A}`, `Linear ${L}`, "Count EA", "Status"])];
   for (const r of rows) {
     out.push(row([
       r.sheet_id, r.finish_tag,
@@ -82,6 +85,7 @@ export function sheetRowsToCsv(rows, { units = "imperial" } = {}) {
       round2(areaVal(r.wall_sf, units)),
       round2(lenVal(r.lf, units)),
       r.ea,
+      r.complete === false ? "incomplete" : "complete",
     ]));
   }
   return out.join("\n");

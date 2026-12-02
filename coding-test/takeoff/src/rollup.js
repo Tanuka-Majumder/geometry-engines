@@ -19,7 +19,7 @@
 // export keys must remain stable.
 
 import { round2 } from "./num.js";
-import { wallHeightFt, wallHeightSource } from "./pricing.js";
+import { wallHeightFt, wallHeightSource, measurementStatus } from "./pricing.js";
 
 /** Add one shape's contribution into an accumulator, by role. */
 export function accumulateRole(acc, shape) {
@@ -56,6 +56,10 @@ export function rollUpConditions(conditions, shapes) {
     const waste = Math.max(0, Number(c.waste_pct) || 0);
     const w = 1 + waste / 100;
     const cs = (shapes || []).filter((s) => s.condition_id === c.id);
+    const statuses = cs.map((shape) => measurementStatus(shape, c));
+    const unmeasuredCount = statuses.filter((status) => status === "unmeasured").length;
+    const inconsistentCount = statuses.filter((status) => status === "inconsistent").length;
+    const complete = unmeasuredCount === 0 && inconsistentCount === 0;
 
     const acc = { floor: 0, wall: 0, border: 0, lf: 0, ea: 0 };
     for (const s of cs) accumulateRole(acc, s);
@@ -86,7 +90,7 @@ export function rollUpConditions(conditions, shapes) {
           round: m.round !== false,
           note: m.note || "",
           basis_qty: round2(basisVal),
-          qty,
+          qty: complete ? qty : null,
         };
       });
 
@@ -99,6 +103,9 @@ export function rollUpConditions(conditions, shapes) {
       multiplier: mult,
       waste_pct: waste,
       shape_count: cs.length,
+      unmeasured_count: unmeasuredCount,
+      inconsistent_count: inconsistentCount,
+      complete,
       floor_sf: round2(floor),
       wall_sf: round2(wall),
       border_sf: round2(border),
@@ -148,6 +155,9 @@ export function grandTotals(rows) {
     for (const k of Object.keys(t)) t[k] += Number(r[k]) || 0;
   }
   for (const k of Object.keys(t)) t[k] = round2(t[k]);
+  t.complete = (rows || []).every((row) => row.complete !== false);
+  t.unmeasured_count = (rows || []).reduce((sum, row) => sum + (row.unmeasured_count || 0), 0);
+  t.inconsistent_count = (rows || []).reduce((sum, row) => sum + (row.inconsistent_count || 0), 0);
   return t;
 }
 
@@ -161,19 +171,20 @@ export function measurementBreakdown(shapes, conditionId, cond) {
   for (const s of shapes || []) {
     if (!s || s.condition_id !== conditionId) continue;
     const c = s.computed || {};
+    const status = measurementStatus(s, cond);
     if (s.measure_role === "linear") {
       const vert = Number(c.vertical_lf) || 0;
       rows.push({
         n: rows.length + 1, id: s.id, role: "linear",
-        lf: c.perimeter_lf || 0, h: 0, sf: 0,
+        lf: c.perimeter_lf ?? null, h: 0, sf: 0, measurement_status: status,
         ...(vert > 0 ? { plan: Number(c.plan_lf) || 0, vert } : {}),
       });
     } else if (s.measure_role === "surface_area") {
-      const lf = c.perimeter_lf || 0;
-      const h = wallHeightFt(s, cond);
+      const lf = c.perimeter_lf ?? null;
+      const h = status === "inconsistent" ? null : wallHeightFt(s, cond);
       rows.push({
         n: rows.length + 1, id: s.id, role: "wall",
-        lf, h, sf: c.area_sf ?? lf * h, height_source: wallHeightSource(s),
+        lf, h, sf: c.area_sf ?? null, height_source: wallHeightSource(s), measurement_status: status,
       });
     }
   }

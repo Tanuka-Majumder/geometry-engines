@@ -132,7 +132,7 @@ test("legacy height inference uses the saved length and reports conflicting geom
   assert.ok(session.list_measurements()[0].describe.includes("10.00 LF x 18.00 ft"));
   const [row] = measurementBreakdown(session.shapes, "paint", condition);
   assert.equal(row.lf * row.h, row.sf);
-  assert.ok(wallScheduleToCsv(session.shapes, session.conditions).endsWith("A,P-1,,10,18,180,override"));
+  assert.ok(wallScheduleToCsv(session.shapes, session.conditions).endsWith("A,P-1,,10,18,180,override,measured"));
   const loaded = Session.load(JSON.parse(JSON.stringify(session.save()))).session;
   assert.deepEqual(loaded.list_measurements(), session.list_measurements());
   loaded.set_sheet_scale({ sheet_id: "A", calibrate: { feet: 20, pixels: 100 } });
