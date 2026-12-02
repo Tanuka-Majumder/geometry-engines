@@ -339,7 +339,8 @@ def circ_placements(base_placement, r_distance, tan_distance, axis, center,
         angle = 360.0 / n
         for ycount in range(0, n):
             npl = base_placement.copy()
-            npl.translate(trans)
+            # Ring positions belong to the array center, not the base's offset.
+            npl.Base = center.add(trans)
             npl.rotate(center, axis, ycount * angle, comp=True)
             placements.append(npl)
 

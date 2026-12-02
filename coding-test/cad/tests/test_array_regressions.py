@@ -75,6 +75,25 @@ class TestArrayRegressions(unittest.TestCase):
         for placement, position in zip(placements[1:], expected):
             self.assertTrue(placement.Base.isEqual(App.Vector(position), 1e-8))
 
+    def test_ring_radius_does_not_depend_on_the_base_offset(self):
+        center = App.Vector(3, 4, 5)
+        for offset in [App.Vector(10, 0, 0), App.Vector(-20, 7, 9)]:
+            base = App.Placement(offset, App.Rotation(App.Vector(0, 0, 1), 30))
+            placements = circ_placements(base, 10, 15, App.Vector(0, 0, 1), center, 3, 1)
+            self.assertEqual(placements[0].Base, offset)
+            for placement in placements[1:5]:
+                self.assertAlmostEqual(placement.Base.sub(center).Length, 10)
+                self.assertAlmostEqual(placement.Base.z, 5)
+            for placement in placements[5:]:
+                self.assertAlmostEqual(placement.Base.sub(center).Length, 20)
+            self.assertEqual(len({tuple(round(v, 7) for v in p.Base) for p in placements[1:5]}), 4)
+
+    def test_ring_copies_keep_the_base_orientation(self):
+        base = App.Placement(App.Vector(10, 0, 0), App.Rotation(App.Vector(0, 0, 1), 90))
+        placements = circ_placements(base, 10, 15, App.Vector(0, 0, 1), App.Vector(), 2, 1)
+        self.assertTrue(placements[1].multVec(App.Vector(2, 0, 0)).isEqual(App.Vector(-10, 2, 0), 1e-8))
+        self.assertTrue(placements[2].multVec(App.Vector(2, 0, 0)).isEqual(App.Vector(-2, -10, 0), 1e-8))
+
     def test_invalid_ring_spacing_is_rejected(self):
         for spacing in [0, -1, float("inf"), float("nan")]:
             with self.assertRaises(ValueError):
