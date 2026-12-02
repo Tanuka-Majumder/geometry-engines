@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { repriceSheet, shapesAffectedByRecalibration } from "../src/recalibrate.js";
 import { priceShape } from "../src/pricing.js";
+import { deleteCutout } from "../src/editing.js";
 
 const dims = { w: 1000, h: 1000 };
 const conditions = [
@@ -65,4 +66,26 @@ test("shapesAffectedByRecalibration names the dimensional work on one sheet", ()
     { ...floor(), id: "other", sheet_id: "A102" }];
   const hit = shapesAffectedByRecalibration(shapes, "A101");
   assert.deepEqual(hit.map((s) => s.id).sort(), ["f", "w"]);
+});
+
+test("a known previous scale still squares floor area and keeps vertical legs fixed", () => {
+  const run = price({ id: "run", condition_id: "c-base", measure_role: "linear",
+    verts_norm: [[0, 0], [0.3, 0]], rise_ft: 2, drop_ft: 8 }, 0.1);
+  const [area, linear] = repriceSheet([floor(), run], dims, 0.2, conditions, 0.1);
+  assert.deepEqual(area.computed, { area_sf: 800, perimeter_lf: 120 });
+  assert.deepEqual(linear.computed, { area_sf: 35, perimeter_lf: 70, plan_lf: 60, vertical_lf: 10 });
+});
+
+test("removing a cutout after recalibration restores quantities at the new scale", () => {
+  const uncut = floor();
+  const hole = [[0.05, 0.02], [0.09, 0.02], [0.09, 0.06], [0.05, 0.06]];
+  const parent = price({ ...uncut, verts_norm_voids: [hole] }, 0.1);
+  const cut = price({ id: "cut", condition_id: "c-floor", measure_role: "deduct",
+    verts_norm: hole, cuts_shape_id: parent.id,
+    origin: { parent_prev: { verts_norm: uncut.verts_norm, computed: uncut.computed } } }, 0.1);
+  const repriced = repriceSheet([parent, cut], dims, 0.2, conditions, 0.1);
+  const restored = deleteCutout(repriced, "cut").shapes[0];
+  assert.deepEqual(restored.computed, { area_sf: 800, perimeter_lf: 120 });
+  assert.equal(restored.verts_norm_voids, undefined);
+  assert.equal(cut.origin.parent_prev.computed.area_sf, 200);
 });

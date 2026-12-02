@@ -20,27 +20,11 @@ export function repriceSheet(shapes, dims, feetPerPx, conditions, prevFeetPerPx 
   const byId = new Map(shapes.map((s) => [s.id, s]));
   const conds = new Map((conditions || []).map((c) => [c.id, c]));
 
-  // Fast path. A calibration change does not touch a single vertex, so when
-  // we know the scale we are coming FROM we can rescale the cached numbers
-  // instead of walking every ring again. On a dense sheet this is the
-  // difference between an instant recalibrate and a visible stall.
-  const prev = Number(prevFeetPerPx);
-  const ratio = Number.isFinite(prev) && prev > 0 ? Number(feetPerPx) / prev : null;
-
   return shapes.map((shape) => {
     if (shape.measure_role === "count") return shape;
 
-    let computed;
-    if (ratio != null && shape.computed) {
-      const c = shape.computed;
-      computed = {
-        ...c,
-        ...(c.area_sf != null ? { area_sf: +(c.area_sf * ratio).toFixed(2) } : {}),
-        ...(c.perimeter_lf != null ? { perimeter_lf: +(c.perimeter_lf * ratio).toFixed(2) } : {}),
-      };
-    } else {
-      computed = priceShape(shape, dims, feetPerPx, conds.get(shape.condition_id));
-    }
+    // Re-measure geometry: cached values may be rounded or out of date.
+    const computed = priceShape(shape, dims, feetPerPx, conds.get(shape.condition_id));
 
     const next = { ...shape, computed };
 
@@ -50,7 +34,14 @@ export function repriceSheet(shapes, dims, feetPerPx, conditions, prevFeetPerPx 
     const prevSnap = shape.origin?.parent_prev;
     const parent = prevSnap && byId.get(shape.cuts_shape_id);
     if (prevSnap && parent) {
-      next.origin = { ...shape.origin, parent_prev: { ...prevSnap } };
+      const uncut = { ...parent, ...prevSnap, verts_norm_voids: prevSnap.verts_norm_voids };
+      next.origin = {
+        ...shape.origin,
+        parent_prev: {
+          ...prevSnap,
+          computed: priceShape(uncut, dims, feetPerPx, conds.get(parent.condition_id)),
+        },
+      };
     }
     return next;
   });

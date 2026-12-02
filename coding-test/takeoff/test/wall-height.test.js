@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { priceShape, needsMetrics } from "../src/pricing.js";
 import { setWallHeight, clearWallHeight, changeConditionHeight } from "../src/editing.js";
 import { Session } from "../src/api.js";
+import { copyShape, pasteShapes, duplicateShape, reassignCondition } from "../src/editing.js";
+import { repriceSheet } from "../src/recalibrate.js";
 
 const sheet = { sheet_id: "A", dims: { w: 1000, h: 1000 }, feet_per_px: 0.1 };
 const condition = { id: "paint", finish_tag: "P-1", height_ft: 9 };
@@ -79,4 +81,53 @@ test("the metric API converts height to feet and still accepts zero", () => {
   assert.equal(session.shape(wall.id).computed.area_sf, 300);
   session.set_measurement_height({ shape_id: wall.id, height: 0 });
   assert.equal(session.shape(wall.id).computed.area_sf, 0);
+});
+
+test("copy, paste and duplicate preserve height source, including zero and inheritance", () => {
+  const target = { ...sheet, sheet_id: "B", feet_per_px: 0.2 };
+  for (const height of [0, 12, null]) {
+    const source = height == null
+      ? clearWallHeight(wall, sheet, condition)
+      : setWallHeight(wall, height, sheet, condition);
+    const entry = copyShape(source);
+    const [pasted] = pasteShapes([entry], target, [condition]);
+    const [duplicate] = duplicateShape(source, sheet, [condition]);
+    for (const copy of [pasted, duplicate]) {
+      assert.notEqual(copy.id, source.id);
+      assert.equal(copy.height_source, source.height_source);
+      if (height != null) assert.equal(copy.height_ft, height);
+    }
+    assert.deepEqual(pasted.verts_norm, source.verts_norm);
+    assert.deepEqual(pasted.computed, { area_sf: 60 * (height ?? 9), perimeter_lf: 60 });
+    assert.deepEqual(duplicate.computed, source.computed);
+    const changed = changeConditionHeight([condition], [pasted], "paint", 10, [target]);
+    assert.equal(changed.shapes[0].computed.area_sf, 60 * (height ?? 10));
+  }
+});
+
+test("reassignment changes only inherited heights", () => {
+  const other = { id: "other", finish_tag: "P-2", height_ft: 14 };
+  for (const height of [0, 12, null]) {
+    const source = height == null ? clearWallHeight(wall, sheet, condition)
+      : setWallHeight(wall, height, sheet, condition);
+    const moved = reassignCondition(source, other.id, sheet, [condition, other]);
+    assert.equal(moved.computed.area_sf, 30 * (height ?? 14));
+    assert.equal(moved.height_source, source.height_source);
+    assert.deepEqual(moved.verts_norm, source.verts_norm);
+    assert.equal(source.condition_id, "paint");
+  }
+});
+
+test("recalibration remeasures wall geometry without scaling its height", () => {
+  for (const height of [0, 12]) {
+    const source = setWallHeight(wall, height, sheet, condition);
+    const stale = { ...source, computed: { area_sf: 999, perimeter_lf: 999 } };
+    const [changed] = repriceSheet([stale], sheet.dims, 0.2, [condition], 0.1);
+    assert.deepEqual(changed.computed, { area_sf: 60 * height, perimeter_lf: 60 });
+    assert.equal(changed.height_ft, height);
+    assert.equal(changed.height_source, "override");
+    assert.deepEqual(changed.verts_norm, source.verts_norm);
+    const [back] = repriceSheet([changed], sheet.dims, 0.1, [condition], 0.2);
+    assert.deepEqual(back.computed, source.computed);
+  }
 });
