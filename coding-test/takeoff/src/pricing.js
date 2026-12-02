@@ -44,8 +44,17 @@ export function linearVerticalFt(shape, cond) {
  * in `model.js`.
  */
 export function wallHeightFt(shape, cond) {
-  const own = Number(shape?.height_ft);
-  return own || Number(cond?.height_ft) || 0;
+  const height = wallHeightSource(shape) === "override" ? shape.height_ft : cond?.height_ft;
+  const value = numOrNull(height);
+  if (value == null && wallHeightSource(shape) === "condition") return 0;
+  if (value == null || value < 0) throw new Error("A wall height must be finite and non-negative.");
+  return value;
+}
+
+export function wallHeightSource(shape) {
+  if (shape?.height_source != null) return shape.height_source;
+  // Older records used zero as the condition-height fallback.
+  return numOrNull(shape?.height_ft) > 0 ? "override" : "condition";
 }
 
 /**
@@ -112,7 +121,7 @@ export function needsMetrics(shape) {
     case "deduct":
       return c.area_sf == null && n >= 3;
     case "surface_area":
-      return !c.area_sf && n >= 2;
+      return c.area_sf == null && n >= 2;
     case "linear":
       return c.perimeter_lf == null && n >= 2;
     default:

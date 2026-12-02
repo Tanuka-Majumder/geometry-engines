@@ -6,7 +6,7 @@
 // Every operation here returns NEW records; nothing mutates in place. The
 // caller owns the shape list.
 
-import { priceShape } from "./pricing.js";
+import { priceShape, wallHeightSource } from "./pricing.js";
 import { mintId } from "./model.js";
 
 /**
@@ -87,7 +87,7 @@ export function setWallHeight(shape, heightFt, sheet, cond) {
     throw new Error("Only a wall measurement carries a height.");
   }
   const h = Number(heightFt);
-  if (!Number.isFinite(h) || h < 0) {
+  if ((typeof heightFt !== "number" && typeof heightFt !== "string") || String(heightFt).trim() === "" || !Number.isFinite(h) || h < 0) {
     throw new Error("A wall height must be a finite, non-negative number of feet.");
   }
   const next = { ...shape, height_ft: h, height_source: "override" };
@@ -97,7 +97,7 @@ export function setWallHeight(shape, heightFt, sheet, cond) {
 /** Put a wall back on its condition's height. */
 export function clearWallHeight(shape, sheet, cond) {
   if (shape.measure_role !== "surface_area") return shape;
-  const next = { ...shape, height_ft: 0, height_source: "condition" };
+  const next = { ...shape, height_ft: null, height_source: "condition" };
   return { ...next, computed: priceShape(next, sheet.dims, sheet.feet_per_px, cond) };
 }
 
@@ -107,7 +107,7 @@ export function clearWallHeight(shape, sheet, cond) {
  */
 export function changeConditionHeight(conditions, shapes, conditionId, heightFt, sheets) {
   const h = Number(heightFt);
-  if (!Number.isFinite(h) || h < 0) {
+  if ((typeof heightFt !== "number" && typeof heightFt !== "string") || String(heightFt).trim() === "" || !Number.isFinite(h) || h < 0) {
     throw new Error("A condition height must be a finite, non-negative number of feet.");
   }
   const nextConditions = conditions.map((c) =>
@@ -119,6 +119,7 @@ export function changeConditionHeight(conditions, shapes, conditionId, heightFt,
   const nextShapes = shapes.map((s) => {
     if (s.condition_id !== conditionId) return s;
     if (s.measure_role !== "surface_area") return s;
+    if (wallHeightSource(s) === "override") return s;
     const sheet = sheetById.get(s.sheet_id);
     if (!sheet || !sheet.feet_per_px) return s;
     return {

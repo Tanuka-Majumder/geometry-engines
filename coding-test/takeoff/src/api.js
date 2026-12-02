@@ -110,7 +110,12 @@ export class Session {
       ...(height_ft !== undefined ? { height_ft, height_source: "override" } : {}),
       origin: { method: "agent_v1", actor: "agent", reviewed: false },
     };
-    shape.computed = priceShape(shape, sheet.dims, sheet.feet_per_px, cond);
+    if (height_ft !== undefined) {
+      const priced = setWallHeight(shape, height_ft, sheet, cond);
+      Object.assign(shape, priced);
+    } else {
+      shape.computed = priceShape(shape, sheet.dims, sheet.feet_per_px, cond);
+    }
     this.shapes.push(shape);
     return { id: shape.id, computed: shape.computed };
   }
@@ -122,7 +127,9 @@ export class Session {
     const shape = this.shape(shape_id);
     const sheet = this.sheet(shape.sheet_id);
     const cond = this.condition(shape.condition_id);
-    if (!height) throw new UserError("Provide a wall height.");
+    if ((typeof height !== "number" && typeof height !== "string") || String(height).trim() === "") {
+      throw new UserError("Provide a wall height.");
+    }
     const feet = this.units === "metric" ? Number(height) / 0.3048 : Number(height);
     const next = setWallHeight(shape, feet, sheet, cond);
     this.shapes = this.shapes.map((s) => (s.id === shape_id ? next : s));
@@ -141,6 +148,9 @@ export class Session {
 
   set_condition_height({ condition_id, height }) {
     this.condition(condition_id);
+    if ((typeof height !== "number" && typeof height !== "string") || String(height).trim() === "") {
+      throw new UserError("Provide a condition height.");
+    }
     const feet = this.units === "metric" ? Number(height) / 0.3048 : Number(height);
     const res = changeConditionHeight(this.conditions, this.shapes, condition_id, feet, this.sheets);
     this.conditions = res.conditions;
