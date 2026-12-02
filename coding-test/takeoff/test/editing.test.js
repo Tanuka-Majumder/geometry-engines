@@ -137,3 +137,25 @@ test("deleting a plain deduct just removes it", () => {
   assert.equal(restored, null);
   assert.equal(shapes.length, 1);
 });
+
+test("duplicating a wall at the sheet edge does not shorten it", () => {
+  const source = { id: "edge-wall", sheet_id: "A101", condition_id: "c-wall",
+    measure_role: "surface_area", height_source: "override", height_ft: 12,
+    verts_norm: [[0.8, 0.8], [0.99, 0.8]] };
+  const [copy] = duplicateShape(source, sheetA, conditions);
+  assert.deepEqual(copy.computed, { perimeter_lf: 19, area_sf: 228 });
+  assert.equal(copy.verts_norm[1][0], 1);
+  assert.deepEqual(source.verts_norm, [[0.8, 0.8], [0.99, 0.8]]);
+});
+
+test("duplicating a floor moves its cutout by the same amount without changing quantities", () => {
+  const source = { ...floor(), verts_norm: [[0.8, 0.8], [1, 0.8], [1, 1], [0.8, 1]],
+    verts_norm_voids: [[[0.85, 0.85], [0.9, 0.85], [0.9, 0.9], [0.85, 0.9]]] };
+  for (const offset of [0.03, -0.9]) {
+    const [copy] = duplicateShape(source, sheetA, conditions, offset);
+    assert.deepEqual(copy.computed, { area_sf: 375, perimeter_lf: 100 });
+    const dx = copy.verts_norm[0][0] - source.verts_norm[0][0];
+    assert.ok(Math.abs(copy.verts_norm_voids[0][0][0] - source.verts_norm_voids[0][0][0] - dx) < 1e-12);
+    assert.ok(copy.verts_norm.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1));
+  }
+});

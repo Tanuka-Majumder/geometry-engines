@@ -39,18 +39,18 @@ export function pasteShapes(clipboard, target, conditions, offset = 0.03) {
   const conds = new Map((conditions || []).map((c) => [c.id, c]));
   return (clipboard || []).map((entry) => {
     const sameSheet = entry.from_sheet === target.sheet_id;
-    const verts = entry.verts_norm.map(([x, y]) =>
-      sameSheet
-        ? [Math.min(0.999, x + offset), Math.min(0.999, y + offset)]
-        : [x, y],
-    );
-    const voids = (entry.verts_norm_voids || []).map((ring) =>
-      ring.map(([x, y]) =>
-        sameSheet
-          ? [Math.min(0.999, x + offset), Math.min(0.999, y + offset)]
-          : [x, y],
-      ),
-    );
+    const points = entry.verts_norm.concat((entry.verts_norm_voids || []).flat());
+    const shift = (axis) => {
+      if (!sameSheet || !points.length) return 0;
+      const values = points.map((point) => point[axis]);
+      return Math.max(-Math.min(...values), Math.min(offset, 1 - Math.max(...values)));
+    };
+    // Translate the whole shape; clipping vertices separately changes its size.
+    const dx = shift(0);
+    const dy = shift(1);
+    const translate = ([x, y]) => [x + dx, y + dy];
+    const verts = entry.verts_norm.map(translate);
+    const voids = (entry.verts_norm_voids || []).map((ring) => ring.map(translate));
     const shape = {
       id: mintId("shp"),
       sheet_id: target.sheet_id,

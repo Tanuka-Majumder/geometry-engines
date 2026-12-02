@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   STANDARD_SCALES, scaleFromLabel, scaleFromCalibration, describeScale,
-  sameScale, canonScaleText,
+  sameScale, canonScaleText, scaleFromRatio,
 } from "../src/scale.js";
 import { RENDER_SCALE } from "../src/constants.js";
 
@@ -60,5 +60,15 @@ test("canonScaleText", () => {
 test("every standard scale is a positive number", () => {
   for (const s of STANDARD_SCALES) {
     assert.ok(s.feet_per_px > 0, `${s.label} is not positive`);
+  }
+});
+
+test("ratio metadata, scale notes and calibration use the same pixel baseline", () => {
+  for (const value of [20, 50, 100, 500]) {
+    const imported = scaleFromRatio(value);
+    const label = scaleFromLabel(`1:${value}`);
+    const calibrated = scaleFromCalibration({ feet: value / 12, pixels: 72 * RENDER_SCALE });
+    assert.equal(imported.feet_per_px, label.feet_per_px);
+    assert.equal(imported.feet_per_px, calibrated.feet_per_px);
   }
 });

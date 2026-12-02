@@ -148,7 +148,7 @@ export function scaleFromRatio(r) {
   if (!Number.isFinite(n) || n <= 0) return null;
   // one paper inch is n real inches, i.e. n/12 real feet, over the number of
   // pixels a paper inch occupies
-  const feet_per_px = n / 12 / PT_PER_IN;
+  const feet_per_px = ratio(n);
   return { feet_per_px, label: `1:${n}`, source: "imported" };
 }
 
