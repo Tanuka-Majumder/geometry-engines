@@ -208,14 +208,16 @@ export class Session {
   // -- reporting -----------------------------------------------------------
 
   report() {
-    const rows = rollUpConditions(this.conditions, this.shapes);
-    return {
-      project_name: this.projectName,
-      units: this.units,
-      conditions: rows,
-      by_sheet: rollUpBySheet(this.conditions, this.shapes),
-      totals: grandTotals(rows),
-    };
+    return runEdit(() => {
+      const rows = rollUpConditions(this.conditions, this.shapes);
+      return {
+        project_name: this.projectName,
+        units: this.units,
+        conditions: rows,
+        by_sheet: rollUpBySheet(this.conditions, this.shapes),
+        totals: grandTotals(rows),
+      };
+    });
   }
 
   // -- persistence ---------------------------------------------------------

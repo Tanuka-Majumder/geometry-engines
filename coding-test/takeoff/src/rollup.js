@@ -65,6 +65,9 @@ export function rollUpConditions(conditions, shapes) {
 
     const acc = { floor: 0, wall: 0, wallLf: 0, border: 0, lf: 0, ea: 0 };
     for (const s of cs) accumulateRole(acc, s);
+    if (acc.floor < 0) {
+      throw new RangeError(`Condition ${c.id}: deductions exceed measured floor area.`);
+    }
 
     let { floor, wall, wallLf, border, lf, ea } = acc;
     floor *= mult;
@@ -184,7 +187,8 @@ export function measurementBreakdown(shapes, conditionId, cond) {
       const vert = Number(c.vertical_lf) || 0;
       rows.push({
         n: rows.length + 1, id: s.id, role: "linear",
-        lf: c.perimeter_lf ?? null, h: 0, sf: 0, measurement_status: status,
+        lf: c.perimeter_lf ?? null, h: 0,
+        sf: c.area_sf ?? (Number(cond?.thickness_in) > 0 ? null : 0), measurement_status: status,
         ...(vert > 0 ? { plan: Number(c.plan_lf) || 0, vert } : {}),
       });
     } else if (s.measure_role === "surface_area") {

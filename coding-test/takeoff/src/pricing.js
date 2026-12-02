@@ -142,6 +142,10 @@ export function measurementStatus(shape, cond) {
   const fields = shape.measure_role === "count" ? ["count"]
     : shape.measure_role === "linear" ? ["perimeter_lf"]
     : shape.measure_role === "surface_area" ? ["area_sf", "perimeter_lf"] : ["area_sf"];
+  if (shape.measure_role === "linear" &&
+      (Number(cond?.thickness_in) > 0 || computed.area_sf != null)) {
+    fields.push("area_sf");
+  }
   if (fields.some((field) => computed[field] == null)) return "unmeasured";
   if (fields.some((field) => !isFiniteNum(computed[field]) || computed[field] < 0)) return "inconsistent";
   if (shape.measure_role === "surface_area") {

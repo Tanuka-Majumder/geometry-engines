@@ -89,3 +89,31 @@ test("an unexpected schema loads anyway, with a note", () => {
   assert.equal(doc.shapes.length, 9);
   assert.ok(notes.some((n) => /schema/.test(n)));
 });
+
+
+test("count recovery needs no calibration and preserves measured zero", () => {
+  for (const feet_per_px of [null, 0.1]) {
+    const shapes = [undefined, {}, { count: 0 }].map((computed, i) => ({
+      id: String(i), sheet_id: "A", condition_id: "c", measure_role: "count",
+      verts_norm: [[0.5, 0.5]], computed,
+    }));
+    const original = structuredClone(shapes);
+    const result = healDocument({ sheets: [{ sheet_id: "A", feet_per_px }], shapes });
+    assert.equal(result.healed, 2);
+    assert.deepEqual(result.shapes.map(s => s.computed.count), [1, 1, 0]);
+    assert.deepEqual(shapes, original);
+    assert.equal(healDocument({ shapes: result.shapes }).healed, 0);
+  }
+});
+
+
+test("partial dimensional caches are preserved rather than mixed with new geometry", () => {
+  for (const measure_role of ["floor_area", "deduct", "linear"]) {
+    const computed = measure_role === "linear" ? { area_sf: 7 } : { perimeter_lf: 10 };
+    const shape = { id: "partial", sheet_id: "A", condition_id: "c", measure_role,
+      verts_norm: [[0, 0], [1, 0], [1, 1]], computed };
+    const result = healDocument({ sheets: [{ sheet_id: "A", dims: { w: 100, h: 100 }, feet_per_px: 1 }], shapes: [shape] });
+    assert.equal(result.healed, 0);
+    assert.deepEqual(result.shapes[0].computed, computed);
+  }
+});

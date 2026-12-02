@@ -69,3 +69,47 @@ test("irreconcilable legacy walls keep quantities but cannot produce a misleadin
   const loaded = Session.load(JSON.parse(JSON.stringify(session.save()))).session;
   assert.deepEqual(loaded.list_measurements(), session.list_measurements());
 });
+
+
+test("missing border area keeps linear reports and orders incomplete across reloads", () => {
+  const trim = { id: "trim", finish_tag: "T", thickness_in: 12,
+    materials: [{ name: "Finish", basis: "area", per: 1 }] };
+  let session = new Session({ sheets: [{ ...sheet, feet_per_px: 0.1 }], conditions: [trim],
+    shapes: [{ id: "run", sheet_id: "A", condition_id: "trim", measure_role: "linear",
+      verts_norm: [[0, 0], [0.1, 0]], computed: { perimeter_lf: 10 } }] });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(session.shape("run").computed, { perimeter_lf: 10 });
+    assert.equal(session.list_measurements()[0].measurement_status, "unmeasured");
+    const detail = measurementBreakdown(session.shapes, "trim", trim)[0];
+    assert.equal(detail.lf, 10);
+    assert.equal(detail.sf, null);
+    const report = session.report();
+    assert.equal(report.totals.complete, false);
+    assert.equal(report.conditions[0].materials[0].qty, null);
+    assert.ok(conditionRowsToCsv(report.conditions).endsWith(",,incomplete,0"));
+    assert.ok(sheetRowsToCsv(report.by_sheet).endsWith(",incomplete,0"));
+    session = Session.load(JSON.parse(JSON.stringify(session.save()))).session;
+  }
+  session.set_sheet_scale({ sheet_id: "A", calibrate: { feet: 20, pixels: 100 } });
+  assert.deepEqual(session.shape("run").computed, { perimeter_lf: 20, area_sf: 20 });
+  assert.equal(session.report().totals.complete, true);
+  assert.equal(session.report().conditions[0].materials[0].qty, 20);
+  assert.equal(measurementBreakdown(session.shapes, "trim", trim)[0].sf, 20);
+});
+
+test("plain linear runs need only length and measured zero borders stay complete", () => {
+  for (const [thickness_in, computed] of [[0, { perimeter_lf: 10 }],
+    [12, { perimeter_lf: 0, area_sf: 0 }]]) {
+    const session = new Session({ conditions: [{ id: "trim", finish_tag: "T", thickness_in }],
+      shapes: [{ condition_id: "trim", measure_role: "linear", computed }] });
+    assert.equal(session.list_measurements()[0].measurement_status, "measured");
+    assert.equal(session.report().totals.complete, true);
+  }
+});
+
+test("negative saved border areas are inconsistent and cannot produce orders", () => {
+  const session = new Session({ conditions: [{ id: "trim", finish_tag: "T", thickness_in: 12 }],
+    shapes: [{ condition_id: "trim", measure_role: "linear", computed: { perimeter_lf: 10, area_sf: -1 } }] });
+  assert.equal(session.list_measurements()[0].measurement_status, "inconsistent");
+  assert.equal(session.report().totals.complete, false);
+});

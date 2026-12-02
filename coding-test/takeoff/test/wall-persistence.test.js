@@ -154,3 +154,93 @@ test("normal quantity rounding does not turn an inherited wall into an override"
   assert.equal(session.shape("wall").height_source, "condition");
   assert.deepEqual(notes, []);
 });
+
+test("height edits require calibration for saved inherited quantities and fail atomically", () => {
+  const raw = document([
+    { ...wall, id: "calibrated", sheet_id: "B" },
+    wall,
+  ]);
+  raw.sheets = [{ ...sheet, feet_per_px: null }, { ...sheet, sheet_id: "B" }];
+  const { session } = Session.load(raw);
+  const before = structuredClone(session.save());
+  assert.throws(() => session.set_condition_height({ condition_id: "paint", height: 10 }), /Calibrate/);
+  assert.deepEqual(session.save(), before);
+  assert.equal(session.list_measurements()[1].measurement_status, "measured");
+
+  session.set_sheet_scale({ sheet_id: "A", calibrate: { feet: 10, pixels: 100 } });
+  session.set_condition_height({ condition_id: "paint", height: 10 });
+  for (const shape of session.shapes) {
+    assert.deepEqual(shape.computed, { area_sf: 300, perimeter_lf: 30 });
+  }
+  const loaded = Session.load(JSON.parse(toJson(session.save()))).session;
+  assert.deepEqual(loaded.list_measurements(), session.list_measurements());
+});
+
+test("uncalibrated unmeasured walls follow height changes while saved overrides stay intact", () => {
+  const raw = document([
+    { ...wall, computed: {} },
+    { ...wall, id: "override", height_source: "override", height_ft: 9 },
+  ]);
+  raw.sheets = [{ ...sheet, feet_per_px: null }];
+  const { session } = Session.load(raw);
+  session.set_condition_height({ condition_id: "paint", height: 10 });
+  assert.deepEqual(session.shape("wall").computed, {});
+  assert.equal(session.list_measurements()[0].height_ft, 10);
+  assert.equal(session.list_measurements()[0].measurement_status, "unmeasured");
+  assert.deepEqual(session.shape("override").computed, wall.computed);
+  assert.equal(session.shape("override").height_ft, 9);
+});
+
+
+test("individual height edits preserve saved quantities until calibration is available", () => {
+  for (const operation of ["set_measurement_height", "clear_measurement_height"]) {
+    for (const height of [0, 12]) {
+      const raw = document([{ ...wall, height_ft: height, height_source: "override",
+        computed: { area_sf: 30 * height, perimeter_lf: 30 } }]);
+      raw.sheets = [{ ...sheet, feet_per_px: null }];
+      const { session } = Session.load(raw);
+      const before = structuredClone(session.save());
+      assert.throws(() => session[operation]({ shape_id: "wall", height: 10 }), /Calibrate/);
+      assert.deepEqual(session.save(), before);
+      session.set_sheet_scale({ sheet_id: "A", calibrate: { feet: 10, pixels: 100 } });
+      session[operation]({ shape_id: "wall", height: 10 });
+      assert.deepEqual(session.shape("wall").computed, {
+        area_sf: operation === "set_measurement_height" ? 300 : 270, perimeter_lf: 30,
+      });
+      const loaded = Session.load(JSON.parse(toJson(session.save()))).session;
+      assert.deepEqual(loaded.list_measurements(), session.list_measurements());
+    }
+  }
+});
+
+test("unmeasured walls can set and clear a height without calibration", () => {
+  const raw = document([{ ...wall, computed: {} }]);
+  raw.sheets = [{ ...sheet, feet_per_px: null }];
+  const { session } = Session.load(raw);
+  session.set_measurement_height({ shape_id: "wall", height: 0 });
+  assert.equal(session.shape("wall").height_source, "override");
+  assert.equal(session.shape("wall").height_ft, 0);
+  assert.deepEqual(session.shape("wall").computed, {});
+  session.clear_measurement_height({ shape_id: "wall" });
+  assert.equal(session.shape("wall").height_source, "condition");
+  assert.equal(session.list_measurements()[0].height_ft, 9);
+  assert.deepEqual(session.shape("wall").computed, {});
+});
+
+
+test("partial legacy caches retain saved lengths until explicit recalibration", () => {
+  for (const length of [0, 10]) {
+    const raw = document([{ ...wall, computed: { perimeter_lf: length } }]);
+    const before = structuredClone(raw);
+    const { session, healed } = Session.load(raw);
+    assert.equal(healed, 0);
+    assert.deepEqual(raw, before);
+    assert.deepEqual(session.shape("wall").computed, { perimeter_lf: length });
+    assert.equal(session.list_measurements()[0].measurement_status, "unmeasured");
+    assert.equal(session.report().totals.complete, false);
+    const loaded = Session.load(JSON.parse(toJson(session.save()))).session;
+    assert.deepEqual(loaded.shape("wall").computed, { perimeter_lf: length });
+    loaded.set_sheet_scale({ sheet_id: "A", calibrate: { feet: 20, pixels: 100 } });
+    assert.deepEqual(loaded.shape("wall").computed, { area_sf: 540, perimeter_lf: 60 });
+  }
+});

@@ -156,3 +156,15 @@ test("invalid height edits return UserError and leave the session unchanged", ()
     assert.deepEqual(session.save(), before);
   }
 });
+
+
+test("report validation uses UserError and leaves the session unchanged", () => {
+  for (const area of [100, Infinity]) {
+    const session = new Session({ conditions: [{ id: "c", finish_tag: "F" }],
+      shapes: [{ condition_id: "c", measure_role: "deduct", computed: { area_sf: area } }] });
+    const before = structuredClone(session.shapes);
+    assert.throws(() => session.report(), error => error instanceof UserError &&
+      /deductions exceed|finite/i.test(error.message));
+    assert.deepEqual(session.shapes, before);
+  }
+});

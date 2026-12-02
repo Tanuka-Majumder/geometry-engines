@@ -176,3 +176,28 @@ class TestPreviewTransactions(unittest.TestCase):
                 self.assertEqual(state(self.doc), original)
                 self.assertIsNone(self.doc._open)
                 self.assertEqual(self.doc.UndoNames, [])
+
+
+    def test_numeric_overflow_cancels_preview_and_restores_dependencies(self):
+        for factor in [1e308, float("inf"), float("nan")]:
+            with self.subTest(factor=factor):
+                original = state(self.doc)
+                preview = begin_preview(self.base)
+                preview.move(App.Vector(1, 0, 0))
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    preview.scale(App.Vector(factor, 1, 1))
+                self.assertFalse(preview.is_active)
+                self.assertEqual(state(self.doc), original)
+                self.assertEqual(self.doc.UndoNames, [])
+                self.assertIsNone(self.doc._open)
+                self.doc.recompute()
+                self.assertEqual(state(self.doc), original)
+
+    def test_nonfinite_move_is_rejected_without_leaving_a_transaction(self):
+        original = state(self.doc)
+        preview = begin_preview(self.base)
+        with self.assertRaisesRegex(ValueError, "finite"):
+            preview.move(App.Vector(float("inf"), 0, 0))
+        self.assertEqual(state(self.doc), original)
+        self.assertFalse(preview.is_active)
+        self.assertIsNone(self.doc._open)

@@ -94,6 +94,7 @@ export function setWallHeight(shape, heightFt, sheet, cond) {
   if ((typeof heightFt !== "number" && typeof heightFt !== "string") || String(heightFt).trim() === "" || !Number.isFinite(h) || h < 0) {
     throw new Error("A wall height must be a finite, non-negative number of feet.");
   }
+  requireWallCalibration(shape, sheet);
   const next = { ...shape, height_ft: h, height_source: "override" };
   return { ...next, computed: priceShape(next, sheet.dims, sheet.feet_per_px, cond) };
 }
@@ -101,8 +102,16 @@ export function setWallHeight(shape, heightFt, sheet, cond) {
 /** Put a wall back on its condition's height. */
 export function clearWallHeight(shape, sheet, cond) {
   if (shape.measure_role !== "surface_area") return shape;
+  requireWallCalibration(shape, sheet);
   const next = { ...shape, height_ft: null, height_source: "condition" };
   return { ...next, computed: priceShape(next, sheet.dims, sheet.feet_per_px, cond) };
+}
+
+function requireWallCalibration(shape, sheet) {
+  if ((!sheet || !sheet.feet_per_px) &&
+      (shape.computed?.area_sf != null || shape.computed?.perimeter_lf != null)) {
+    throw new Error("Calibrate sheets with saved wall quantities before changing their height or condition.");
+  }
 }
 
 /**
@@ -125,7 +134,10 @@ export function changeConditionHeight(conditions, shapes, conditionId, heightFt,
     if (s.measure_role !== "surface_area") return s;
     if (wallHeightSource(s) === "override") return s;
     const sheet = sheetById.get(s.sheet_id);
-    if (!sheet || !sheet.feet_per_px) return s;
+    requireWallCalibration(s, sheet);
+    if (!sheet || !sheet.feet_per_px) {
+      return s;
+    }
     return {
       ...s,
       computed: priceShape(s, sheet.dims, sheet.feet_per_px, condById.get(s.condition_id)),
@@ -140,6 +152,7 @@ export function changeConditionHeight(conditions, shapes, conditionId, heightFt,
  * geometry and its own stated values; what it inherits changes.
  */
 export function reassignCondition(shape, conditionId, sheet, conditions) {
+  if (shape.measure_role === "surface_area") requireWallCalibration(shape, sheet);
   const conds = new Map((conditions || []).map((c) => [c.id, c]));
   const next = { ...shape, condition_id: conditionId };
   return {

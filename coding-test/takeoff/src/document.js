@@ -177,6 +177,15 @@ export function healDocument(doc) {
   let healed = 0;
   const shapes = (doc.shapes || []).map((s) => {
     if (!needsMetrics(s)) return s;
+    if (s.measure_role === "count") {
+      healed += 1;
+      return { ...s, computed: { ...s.computed, count: 1 } };
+    }
+    // A partial cache is historical evidence, not permission to remeasure.
+    // Leave it incomplete until an explicit calibration can replace it.
+    if (["area_sf", "perimeter_lf", "plan_lf", "vertical_lf"].some(
+      (key) => s.computed?.[key] != null,
+    )) return s;
     const sheet = sheetById.get(s.sheet_id);
     if (!sheet || !sheet.feet_per_px) return s;
     healed += 1;

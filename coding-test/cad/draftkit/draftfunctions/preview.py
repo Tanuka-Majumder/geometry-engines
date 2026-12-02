@@ -17,6 +17,8 @@ permanent as a single undoable step and `cancel` puts everything back.
 Each update is evaluated from the state at the start of the session.
 """
 
+import math
+
 import FreeCAD as App
 
 from draftutils import gui_utils
@@ -75,6 +77,7 @@ class PreviewSession:
             for obj in self._targets:
                 obj.Placement = self.transform * self.original_placement(obj)
             self.document.recompute()
+            self._validate_geometry()
         except Exception:
             self.cancel()
             raise
@@ -98,10 +101,34 @@ class PreviewSession:
         try:
             scale_objects(self._targets, scale_factor, center)
             self.document.recompute()
+            self._validate_geometry()
         except Exception:
             self.cancel()
             raise
         return self
+
+    def _validate_geometry(self):
+        # Recompute can return normally even when arithmetic produced NaN.
+        for obj in self.document.Objects:
+            placements = [obj.Placement] + list(getattr(obj, "PlacementList", []))
+            values = []
+            for placement in placements:
+                values.extend(placement.Base)
+                values.extend(placement.Rotation.Q)
+            for point in getattr(obj, "Points", []):
+                values.extend(point)
+            shape = getattr(obj, "Shape", None)
+            if shape is not None:
+                for point in getattr(shape, "Points", []):
+                    values.extend(point)
+                for name in ("Area", "Length", "Volume"):
+                    if hasattr(shape, name):
+                        values.append(float(getattr(shape, name)))
+            for name in ("Area", "Length"):
+                if hasattr(obj, name):
+                    values.append(float(getattr(obj, name)))
+            if not all(math.isfinite(value) for value in values):
+                raise ValueError("Preview geometry must contain only finite values.")
 
     def _restore_changes(self):
         for proxy, changes in self._changes:
@@ -119,6 +146,11 @@ class PreviewSession:
     def commit(self):
         """Write the previewed transformation into the document."""
         self._check_active()
+        try:
+            self._validate_geometry()
+        except Exception:
+            self.cancel()
+            raise
         self.document.commitTransaction()
         self._active = False
         gui_utils.select(self.objects)

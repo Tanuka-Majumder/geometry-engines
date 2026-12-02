@@ -118,3 +118,16 @@ test("measurementBreakdown lists walls and runs in draw order", () => {
   assert.equal(rows[0].h, 9);
   assert.equal(rows[1].role, "linear");
 });
+
+
+test("excess deductions cannot produce a negative order, with or without materials", () => {
+  const shapes = [shp(), shp({ id: "deduct", measure_role: "deduct", computed: { area_sf: 400 } })];
+  for (const materials of [[], [{ name: "Adhesive", per: 100 }]]) {
+    const conditions = [cond({ materials })];
+    assert.throws(() => rollUpConditions(conditions, shapes), /deductions exceed/);
+    assert.throws(() => rollUpBySheet(conditions, shapes), /deductions exceed/);
+  }
+  const [zero] = rollUpConditions([cond()], [shp(), shp({ measure_role: "deduct" })]);
+  assert.equal(zero.floor_sf, 0);
+  assert.equal(zero.complete, true);
+});

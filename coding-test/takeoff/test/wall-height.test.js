@@ -118,6 +118,31 @@ test("reassignment changes only inherited heights", () => {
   }
 });
 
+test("reassignment preserves saved walls when calibration is missing", () => {
+  const other = { id: "other", finish_tag: "P-2", height_ft: 14 };
+  const uncalibrated = { ...sheet, feet_per_px: null };
+  for (const height of [0, 12, null]) {
+    const source = height == null ? clearWallHeight(wall, sheet, condition)
+      : setWallHeight(wall, height, sheet, condition);
+    const before = structuredClone(source);
+    assert.throws(() => reassignCondition(source, other.id, uncalibrated, [condition, other]), /Calibrate/);
+    assert.deepEqual(source, before);
+    const moved = reassignCondition(source, other.id, sheet, [condition, other]);
+    assert.deepEqual(moved.computed, { area_sf: 30 * (height ?? 14), perimeter_lf: 30 });
+    assert.equal(moved.height_source, source.height_source);
+  }
+});
+
+test("unmeasured walls can move to another condition without calibration", () => {
+  const other = { id: "other", finish_tag: "P-2", height_ft: 14 };
+  const source = { ...wall, computed: {}, height_ft: null, height_source: "condition" };
+  const moved = reassignCondition(source, other.id, { ...sheet, feet_per_px: null }, [condition, other]);
+  assert.equal(moved.condition_id, other.id);
+  assert.equal(moved.height_source, "condition");
+  assert.deepEqual(moved.computed, {});
+  assert.equal(source.condition_id, "paint");
+});
+
 test("recalibration remeasures wall geometry without scaling its height", () => {
   for (const height of [0, 12]) {
     const source = setWallHeight(wall, height, sheet, condition);

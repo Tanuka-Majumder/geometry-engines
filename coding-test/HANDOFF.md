@@ -2,108 +2,97 @@
 
 ## Summary
 
-Both supplied suites passed at the start, but they missed several cases where
-the displayed or stored result was wrong. Wall heights now retain their source
-through edits, recalibration, persistence and reporting, including explicit zero.
-CAD previews replace earlier updates, commit exactly what is displayed, and
-cancel through a document transaction that restores dependent objects too.
-The final suites contain 129 takeoff tests and 102 CAD tests, all passing in the
-provided headless environment; limitations and migration decisions are below.
+Both starter suites passed, but several important behaviors were untested.
+The wall-height feature now reaches editing, recalibration, persistence and
+reporting; CAD previews support replacement updates, exact commit and full
+cancellation. Follow-up review also corrected quantity, array and undo defects
+that the first round of tests missed. All 159 takeoff tests and 109 CAD tests
+pass in the supplied headless environment.
 
 ## Findings
 
-| Finding | How it was found | How it was confirmed |
-| --- | --- | --- |
-| Zero wall height fell back to the condition. Clearing an override left an ambiguous zero. | Traced height resolution and the editing setters. | A 30 ft wall at an explicit 0 ft now has 0 SF and retains 30 LF; clearing it restores live inheritance. |
-| Copies dropped zero heights and the height source; saved documents omitted the source. | Compared clipboard and document field lists with the model. | Copy/paste, duplicate, reassignment and JSON round-trip tests cover inherited, positive and zero heights. |
-| Old saved areas could disagree with the current default. | Compared legacy records with geometry-based pricing. | Migration tests preserve stored areas, including zero, through reload, condition changes and duplication. |
-| Recalibration scaled cached quantities rather than remeasuring geometry. Cutout snapshots retained old quantities. | Followed the path used when a previous scale was supplied. | Doubling scale quadruples a floor's area, doubles wall length, leaves vertical legs fixed, and updates the snapshot used when removing a cutout. |
-| Reports quoted a condition height even when a wall used an override. Zero counts also displayed as one. | Compared readout, CSV, API and breakdown implementations. | Shared fixtures check actual height, source and area across each surface, including metric CSV and a zero count. |
-| Preview updates accumulated, and commit applied the transformation again. | Read the placement composition in update and commit. | Successive moves, rotation after movement, scale replacement, zero transforms and exact before/after state comparisons. |
-| Cancel restored selected placements but left dependent geometry and pending changes behind. | Followed recompute dependencies and transaction behavior. | Nested-array tests compare points, placements, counts, placement lists, touch state and later recomputes after cancel, undo and redo. |
-| An array could skip rebuilding when its own placement and its base changed together. Restore also missed the superclass change-tracking cleanup. | Checked the placement-only shortcut and the early return during restore. | Combined base/array edits and both existing-property and legacy-property restore paths. |
-| Empty arrays and wires retained old derived state; polar counts of zero or one were mishandled. | Checked returns before publishing geometry. | Populated-to-empty-to-populated tests, removal of the base, one-element partial sweeps, and empty wires. |
-| Circular arrays mixed local and global rotation frames. Clockwise full polar sweeps repeated an endpoint. | Compared the documented placement contract with the array formulas. | Known coordinates for translated/rotated bases, an offset center, a horizontal axis and a clockwise full circle. |
-| Imported ratio scales omitted the rendering factor. | Compared the three scale-entry paths. | Ratio metadata, labels and calibration now agree for 1:20, 1:50, 1:100 and 1:500. |
-| Duplicating near a sheet edge clipped individual vertices and changed quantities. | Checked the same-sheet paste offset. | A 19 ft edge wall stays 19 ft; a floor and its hole translate together without changing area or perimeter. |
-| The measurement API accepted unsupported roles and malformed coordinates, and retained caller-owned geometry. | Checked the input boundary before pricing. | Invalid-input tests assert no session mutation; a separate test mutates the caller's input after commit. |
+| Finding | How it was found and confirmed |
+| --- | --- |
+| Zero height was treated as absence; copies and saved files lost height source. | Traced the model through editing and persistence. Tests distinguish inherited, positive and zero overrides across copy, reassignment, save/load and condition changes. |
+| Legacy migration could combine a saved area with a different geometric length. | A saved 180 SF / 10 LF wall with 30 LF of geometry reported a false equation. Migration now infers 18 ft from the saved pair, preserves both quantities and reports the geometry mismatch. |
+| Reports used the condition height instead of the wall height. | Compared readout, API, breakdown and CSV results for the same walls, including metric output. All use the common resolver. Irreconcilable records are marked for review instead of displaying an equation. |
+| Missing calibration appeared as measured zero, and wall length was absent from material ordering. | Created an uncalibrated wall and a calibrated zero-height wall. The first stays unmeasured; the second retains its length and supplies linear supporting materials. |
+| Recalibration and copying changed quantities incorrectly. | Fixed numerical examples exposed linear scaling of floor areas, scaled vertical legs, stale cutout snapshots, clipped edge copies and derived runs acquiring default rise/drop. |
+| Imported scale ratios omitted the render factor; finite inputs could still overflow calculations. | Compared ratio, label and calibration entry paths. Overflow tests cover heights, scale division, floor repricing, material division, counts, totals and JSON/CSV boundaries. |
+| Preview updates accumulated and commit replayed the transform. | Successive moves, rotation after movement and scale replacement exposed this. Tests now compare the displayed state with the committed state exactly. |
+| Cancellation missed downstream state; undo could lose pending wire edits. | Nested-array checks cover cancel/undo/redo. A pending 6-unit rectangle previously returned to 50 units after undo, another move and recompute. Wires now rebuild from their properties. Frozen recomputes are rejected or cancel an active preview. |
+| Arrays skipped necessary recomputes or retained populated state when empty. | Tests change both base and array, remove the base, restore old properties and move between zero and positive element counts. Empty wires are also cleared. |
+| Circular rings depended on the base offset and could collapse to one point. | Offset-base tests check ring radii independently of base placement, including orientation and a nonvertical axis. Polar tests cover zero/one elements and clockwise full circles. |
+| The measurement API accepted malformed geometry and retained caller-owned vertices. | Rejected-role/coordinate tests assert no mutation; another test changes the caller's vertices after committing. |
 
 ## Root causes
 
-- **Absence was represented by truthiness.** This affected zero height, copied
-  height fields, load-time healing and count readouts. Height source is now
-  explicit, and a measured zero is retained.
-- **A cache was treated as authoritative during a geometry change.** Scaling
-  rounded cached values cannot correctly handle floor area, fixed vertical
-  legs or stale measurements. Recalibration now goes through geometry pricing.
-- **The feature stopped at individual functions.** Persistence and reporting
-  still followed the old condition-only model. Reporting now uses the same
-  height resolver as pricing; saved records retain the source.
-- **Preview state was treated as a sequence of edits.** Reapplying to the
-  displayed placement accumulated transformations. Restoring only the selected
-  objects missed derived state. Each update now starts from the original
-  transaction snapshot; commit keeps that displayed state without replaying it.
-- **Early returns confused an empty result with no work to do.** Arrays and
-  wires now publish empty derived state. The array placement-only shortcut was
-  removed because it could not rule out simultaneous dependency changes.
-- **Coordinate systems and scale baselines were mixed.** Circular rotations
-  now use global centers, and imported ratios use the same image-pixel baseline
-  as scale labels and calibration.
+Truthiness conflated zero with absence. Cached quantities were reused across
+geometry or scale changes, and historical migration mixed values from different
+measurement bases. The partial feature also left separate reporting paths using
+different height rules.
+
+In CAD, composing against the displayed placement accumulated edits. Placement-only
+restoration missed dependencies, while recompute shortcuts relied on proxy change
+history that document undo does not restore. Empty-result returns and mixed
+local/global coordinates caused separate array defects.
 
 ## Feature implementation
 
-### Assessment A — per-wall height
+**Assessment A — per-wall height.** The model and setter entry points existed.
+They now share source-aware height resolution through edits, copies, calibration,
+persistence and all wall reports. Explicit zero overrides survive; clearing one
+restores live inheritance. CSV retains existing columns and appends source/status
+and wall-length fields where relevant.
 
-The model and editing entry points already existed. The changes connect them
-through pricing, copying, reassignment, recalibration, saving/loading and every
-wall-reporting surface. Explicit overrides survive condition changes; clearing
-one restores inheritance. CSV keeps its existing columns and appends
-`Height source`; API and breakdown rows also expose the source.
+Old unmarked zero heights keep their previous condition fallback. Migration
+prefers saved area/length pairs when reconstructing a historical height; it uses
+geometric length only when saved length is absent. Cached quantities stay intact
+on load, with notes for discrepancies. Subsequent explicit recalibration uses
+geometry. Impossible pairs remain available for correction but are marked
+inconsistent and do not produce material orders.
 
-Legacy records without a source retain the old positive-height override and
-zero-height fallback behavior. Where a saved area disagrees with the current
-geometry/default, the loader infers a height from saved area divided by geometric
-length, retains the cached quantities, and returns a migration note. It does not
-round the inferred height. An impossible inference is reported rather than
-invented. No historical saved scale is silently rewritten.
+A wall with saved quantities but no sheet calibration must be calibrated before
+setting or clearing its own height, changing its inherited condition height, or
+reassigning it to another condition. The edit otherwise fails without
+changing any condition or measurement. Unmeasured walls still inherit changes.
+Missing count quantities recover without calibration, while saved zero counts
+stay zero. Reports reject deductions exceeding floor area instead of returning
+negative order quantities. Report validation errors use the API's `UserError` type.
+Partial dimensional caches retain their saved values and stay incomplete rather
+than combining historical quantities with a fresh geometric measurement.
+Linear runs with a positive border thickness require cached area as well as
+length for a complete report. Missing area withholds orders; the breakdown
+shows unknown area rather than zero.
 
-No UI was added; this package is the headless engine. Arbitrary corrupt imports
-and more complex polygon validity checks are not fully covered.
+**Assessment B — previewable placement.** The starter displayed a single move
+or rotation. Preview now supports replaceable move/rotate/scale operations,
+groups, exact commit and one undo step. Each update restarts from the original
+document transaction. Cancel also restores Draft proxy change lists, which live
+outside the transaction snapshot. Recompute failures roll back the session.
+Mixed documents, nested transactions and frozen recomputes are guarded.
+Preview geometry is checked after recompute and before commit; non-finite
+coordinates or quantities cancel the session and restore dependent state.
 
-### Assessment B — previewable placement
-
-The starter could display a single move or rotation. Preview now supports
-replacement updates, Scale, groups, zero transforms, exact commit, cancellation,
-and one-step undo/redo. Mixed-document selections and overlapping transactions
-are rejected before changes are made. A failed recompute aborts the preview.
-
-The document transaction restores properties and dependent shapes. Draft proxy
-change lists live outside that snapshot, so preview also saves and restores
-those lists on restart/cancel. Array recomputation and empty-state publication
-were fixed separately. The FreeCAD and Part stand-ins were not modified.
-
-Scale follows the existing command: it scales wire points and only the position
-of objects that do not own points. It does not introduce general solid scaling.
+Scale retains the existing command's semantics: wire points scale; objects
+without their own points have only their positions scaled. No GUI or general
+solid-scaling implementation was added. The FreeCAD and Part stand-ins are unchanged.
 
 ## Changes made
 
-- Completed the wall-height behavior in three initial commits: inheritance,
-  editing/recalibration, then persistence and migration.
-- Added consistent wall reporting in a separate commit.
-- Split CAD work into replacement previews, transaction lifecycle, and array
-  recomputation commits.
-- Fixed related numerical defects in ratio import and boundary duplication,
-  then strengthened the measurement API input boundary.
-- Added a repository README with runnable commands and ignored generated
-  Python caches and `node_modules`.
+Commits separate wall-height semantics, persistence, reporting, preview updates,
+transaction handling, array behavior and the later review corrections. Tests are
+committed with their corresponding changes.
 
-The scale, cutout-snapshot, edge-copy, empty-wire and input-validation fixes go
-beyond the two feature entry points. They were included because they could
-silently produce incorrect quantities or leave geometry inconsistent.
+Related fixes include ratio conversion, cutout snapshots, boundary duplication,
+derived-run copying, empty wires, input validation and arithmetic guards. These
+were included because they affected quantities or the reliability of the two
+features. The root README supplies commands and links; package READMEs explain
+the added behavior.
 
 ## Verification
 
-Tested with Node.js 24.22.3 and Python 3.12.4 on Windows. From the repository root:
+Run from the repository root; no dependency installation is needed:
 
 ```sh
 node --test coding-test/takeoff/test/*.test.js
@@ -111,105 +100,93 @@ python -B coding-test/cad/run_tests.py
 git diff --check
 ```
 
-**Supplied tests:** 98 takeoff and 75 CAD tests passed before the changes. They
-covered basic measurement, editing, document operations, placements and arrays,
-but not the important zero, replacement, undo and dependency combinations.
+Tested on Windows with Node.js 24.22.3 and Python 3.12.4.
 
-**Added tests:** 31 takeoff and 27 CAD tests. The wall-height, persistence and
-reporting files cover the feature across operations. Additions to the editing,
-recalibration, scale and API suites cover the numerical and boundary defects.
-The three new CAD test files cover replacement updates, transaction lifecycle,
-and array regressions. Expectations include actual shape points and quantities,
-not just whether a command returned successfully.
-
-**Regression experiment:** the original ZIP was extracted into a temporary
-directory and run with the final tests, without changing the working tree.
-Takeoff produced 98 passes and 31 failures. CAD produced 22 assertion failures
-and 6 errors across tests/subtests. The initial repository files were also
-compared with the ZIP and matched after newline normalization. The final
-implementation passes all 129 and 102 tests respectively.
-
-**Independent calculations:** assertions use fixed expected quantities and
-coordinates rather than invoking the same pricing or placement helper twice.
-Examples: 30 ft × 12 ft = 360 SF; doubling the drawing scale gives 60 ft × 12 ft
-= 720 SF; a 20 ft × 10 ft floor becomes 40 ft × 20 ft = 800 SF. A 90-degree
-rotation about (10, 10) takes (10, 20) to (0, 10). For a 1:50 drawing, one paper
-inch represents 50/12 ft across 144 rendered pixels.
-
-No interactive CAD application or drawing UI was exercised. The checks above
-were run through the command-line suites and temporary baseline experiment.
+- **Supplied tests:** 98 takeoff and 75 CAD tests passed before changes. They
+  cover basic measurements, editing, document operations and placements but miss
+  many zero, replacement, migration and dependency combinations.
+- **Added tests:** 61 takeoff and 34 CAD tests. They check quantities and shape
+  coordinates, persistence, reporting consistency, incomplete-order handling,
+  atomic failure and undo/recompute sequences. Follow-up cases reproduce every
+  defect identified during review.
+- **Baseline experiment:** ran the expanded suites against a temporary extraction
+  of the original ZIP using the earlier 145-test takeoff and 107-test CAD suites.
+  Takeoff produced 99 passes and 46 failures; CAD produced
+  28 assertion failures and 7 errors across tests/subtests. The updated code
+  passes all 159 and 109 tests. The initial repository's 64 files also match the
+  ZIP after newline normalization.
+- **Independent expectations:** numerical assertions use explicit arithmetic
+  and coordinates, not a second call to the implementation. Examples include
+  30 ft × 12 ft = 360 SF; doubling scale gives 60 ft × 12 ft = 720 SF. A 90-degree
+  turn about (10, 10) takes (10, 20) to (0, 10). Ring radius checks are independent
+  of the base's starting offset.
+- **Manual/UI checks:** none. Verification used command-line tests and scripted
+  baseline experiments. Real FreeCAD integration and performance were not measured.
 
 ## Regressions considered
 
-- Condition changes must not rewrite override records, including a zero override.
-- Clearing a height must continue to inherit after saving and reopening.
-- Recalibration must preserve vertices, counts, fixed heights, vertical legs
-  and the ability to remove an earlier cutout correctly.
-- CSV columns must stay in their existing order; metric conversion and quoted
-  labels must continue to work.
-- Cancellation must preserve pre-existing undo/redo history and changes that
-  were pending before the preview began.
-- Arrays must remain correct when their base, their own placement, or both
-  change, including nested arrays and a later recompute after undo.
-- Single objects and groups must behave the same when supplied inside a list.
+Tests cover ordinary inheritance alongside overrides, clearing after reload,
+metric conversion, CSV column order, counts without calibration, non-wall roles,
+fixed vertical legs, cutout removal and copies at sheet boundaries. Large finite
+values remain valid when their results are representable; overflow failures
+leave the session unchanged.
 
-These cases have regression coverage. Large-document performance has not been
-benchmarked.
+CAD coverage includes groups and duplicate selections, pending changes before
+preview, existing undo/redo history, dependent arrays, zero transforms, scale
+replacement and recompute failure. The follow-up undo test performs another edit
+before recomputing, rather than checking only the state immediately after undo.
 
 ## Unresolved
 
-| Item | Next step | Estimate |
-| --- | --- | --- |
-| A legacy wall with positive saved area and zero geometric length cannot yield a meaningful height. Its quantity is retained and a note is returned. | Inspect the source drawing with the operator and correct the trace or stored quantity. | 30–60 minutes per affected project, depending on access to the drawing. |
-| Import validation remains structural. Arbitrary malformed condition/material values and invalid polygon topology need a broader policy. | Add corrupt-import fixtures and decide which records to reject, preserve with warnings, or repair. | 2–4 hours for the initial validation pass; polygon repair would be separate work. |
-| Real FreeCAD behavior, GUI integration, assemblies and fused solids were not tested. | Exercise the same preview/undo scenarios against the actual application and kernel. | At least a day once that environment is available. |
-| Each preview update restores a document transaction, and arrays now rebuild without the placement-only shortcut. | Benchmark representative large documents before introducing a dependency-aware optimization. | Half a day for initial measurements. |
+| Item | Next step and estimate |
+| --- | --- |
+| Impossible saved measurements, such as positive area with zero length, need an operator decision. | Values are retained and flagged. Resolve against the drawing; roughly 30–60 minutes per affected project. |
+| Arbitrary corrupt imports and polygon-topology recovery are outside the current validation pass. | Define rejection/repair rules and add corrupt-import fixtures; 2–4 hours for an initial pass, with polygon repair separate. |
+| Real-kernel behavior and large-document performance were not exercised. | Run preview/undo integration checks and benchmark transaction snapshots/rebuilds; roughly a day once that environment is available. |
 
 ## Assumptions
 
-- An old unmarked zero height retains its previous condition fallback. Only an
-  explicit `override` marker makes a new zero override unambiguous.
-- Preserving a legacy saved area takes precedence over silently adopting a
-  changed default. An inferred override is surfaced in loader notes. This
-  migration policy should be confirmed with the product owner before shipping.
-- A preview owns the document transaction until it ends. Unrelated edits should
-  not be interleaved; cancellation restores the whole transaction.
-- Selecting both a base and its array transforms both objects, as the existing
-  modification commands do. The array's own placement applies on top of the
-  placements derived from its base.
-- Non-positive array element counts produce an empty array. A one-element
-  polar array contains just the base, regardless of sweep angle.
+- Preserving historical quantities on load takes precedence over silently
+  adopting a different default or geometric length. Inferred heights and
+  discrepancies are reported. This migration policy should be confirmed before shipping.
+- Incomplete reports expose known subtotals and `complete: false`; consumers
+  must check completeness before ordering. Supporting-material quantities are
+  null for an incomplete condition, and its CSV order cell is blank.
+- `lf` remains explicit linear-run length. `wall_lf` is separate, and a material's
+  linear basis adds both within its condition. Both are multiplied once. Material
+  coverage remains based on measured quantities before waste, as in the starter;
+  the `_net` fields separately expose waste-adjusted quantities.
+- A copied derived run becomes an independent floor-level run with zero
+  rise/drop, without retaining source-room links.
+- A preview owns its transaction until it ends. Unrelated edits must not be
+  interleaved. Selecting a base and its array transforms both, matching the
+  existing modification commands.
+- Circular rings use the configured center; the base remains the first element.
+  Non-positive counts produce empty arrays; a one-element polar array contains
+  the base regardless of sweep angle.
 
 ## Confidence
 
-| Claim | Confidence | Why |
+| Claim | Confidence | Evidence or limitation |
 | --- | --- | --- |
-| Wall override, zero and inheritance behavior | High | Cross-operation tests cover editing, persistence and reporting. |
-| Quantity preservation during recalibration and copying | High | Explicit numerical expectations cover floors, walls, vertical legs, cutouts and boundaries. |
-| Interpretation of ambiguous legacy walls | Moderate | The mechanism is tested, but inferred intent still requires a product decision. |
-| Preview lifecycle in the supplied environment | High | Full state comparisons cover replacement, cancel, commit, undo/redo and recompute failure. |
-| CAD behavior in the real application | Moderate | The supplied stand-ins pass; the real kernel and GUI were not available for integration testing. |
+| Wall editing, persistence and reporting | High for tested contracts | Cross-operation tests include zero, missing calibration, conflicting history and metric output. |
+| Recalibration, copying and quantity guards | High for tested contracts | Fixed numerical expectations, atomic-failure checks and baseline failures. |
+| Historical interpretation and material accounting policy | Moderate | Implemented and tested explicitly; business semantics still deserve product review. |
+| Preview lifecycle and arrays in the supplied environment | High for tested contracts | State and coordinate checks cover nested dependencies, deferred edits and undo/redo. |
+| Real FreeCAD integration and performance | Unverified | Only the supplied stand-ins were exercised. |
 
 ## AI and tools
 
-Codex assisted with implementation and test development. It was particularly
-useful for tracing wall-height values through save/load and reporting, and for
-checking how preview changes propagate through nested arrays.
-
-One approach changed during that work: restoring only selected placements and
-wire points was insufficient for cancellation. The final implementation uses
-document transaction rollback and restores proxy change tracking so dependent
-objects return to their original state too.
-
-Verification used Node's test runner and Python unittest, with expected values
-derived from arithmetic and coordinate examples rather than the implementation
-under test. Running the new tests against the original ZIP confirmed that they
-expose the defects. Legacy-height interpretation remains an explicit assumption,
-and real FreeCAD integration still needs testing.
+Codex assisted implementation and regression tests, particularly wall-height
+persistence and CAD dependency/undo behavior. Placement-only preview restoration
+was rejected in favor of transaction rollback because it missed downstream state.
+Checks used fixed quantity and coordinate expectations, Node/Python test runners,
+and comparison against the original ZIP. Historical migration and material
+accounting assumptions are documented above.
 
 ## Anything else
 
-The original brief uses different directory names from the archive. The root
-README points to the actual packages and commands. No dependencies or GUI
-setup are needed for the included tests. The commits separate feature behavior,
-related corrections and verification so each change can be reviewed on its own.
+The brief's directory names differ from the archive. The root README points to
+the actual packages and commands. CSV additions are appended, and existing
+linear-run fields retain their meaning. Consumers adopting the new report fields
+should also handle incomplete quantities explicitly.

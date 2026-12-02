@@ -15,6 +15,24 @@ python3 run_tests.py test_array      # one module
 
 Python 3.9 or newer. Nothing to install.
 
+## Preview behavior
+
+`begin_preview(selection)` accepts one object or a list, including groups.
+Use `move`, `rotate`, `scale` or `set_transform` to replace the displayed
+transformation. `commit` keeps that exact result as one undo step; `cancel`
+restores the document transaction and pending Draft change tracking.
+
+A preview owns its document transaction until it ends. Nested transactions,
+mixed-document selections and frozen recomputes are rejected. If recomputes
+are frozen during a preview, the next update or commit cancels it and raises
+an error. Recompute failures also roll back the session.
+
+Scaling follows the existing Scale command: wire points scale in global
+coordinates; objects without their own points have only their positions
+scaled. Arrays and wires rebuild on recompute so undo cannot leave stale
+geometry after a later placement edit. Circular ring positions use the array's
+center independently of the base object's offset, while retaining its orientation.
+
 ## What is real and what is a stand-in
 
 Upstream, the kernel types and the document framework are a C++ extension
@@ -75,3 +93,7 @@ depend on knowing precisely which of two compositions a method performs.
   rebuild that a placement-only change does not need.
 * **recompute** — the document walks its objects in dependency order and
   executes the touched ones and everything downstream of them.
+
+Preview updates and commits check geometry for non-finite coordinates and
+quantities. Arithmetic overflow cancels the preview and restores the document,
+including dependent arrays, without adding an undo step.
