@@ -5,6 +5,7 @@ import {
   reassignCondition, deleteCutout,
 } from "../src/editing.js";
 import { priceShape } from "../src/pricing.js";
+import { Session } from "../src/api.js";
 
 const sheetA = { sheet_id: "A101", dims: { w: 1000, h: 1000 }, feet_per_px: 0.1 };
 const sheetB = { sheet_id: "A102", dims: { w: 1000, h: 1000 }, feet_per_px: 0.2 };
@@ -158,4 +159,28 @@ test("duplicating a floor moves its cutout by the same amount without changing q
     assert.ok(Math.abs(copy.verts_norm_voids[0][0][0] - source.verts_norm_voids[0][0][0] - dx) < 1e-12);
     assert.ok(copy.verts_norm.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1));
   }
+});
+
+test("derived runs stay floor-level after copying without retaining source links", () => {
+  const condition = { id: "base", finish_tag: "B-1", rise_ft: 2, drop_ft: 8 };
+  const source = { id: "derived", sheet_id: "A101", condition_id: condition.id,
+    measure_role: "linear", verts_norm: [[0, 0], [0.3, 0]],
+    origin: { derived: { from_shape_id: "room", gross_lf: 30, openings_lf: 0 } } };
+  const clipboard = copyShape(source);
+  assert.equal(clipboard.origin, undefined);
+  for (const target of [sheetA, sheetB]) {
+    const [copy] = pasteShapes([clipboard], target, [condition]);
+    assert.equal(copy.origin.derived, undefined);
+    assert.equal(copy.rise_ft, 0);
+    assert.equal(copy.drop_ft, 0);
+    assert.equal(copy.computed.perimeter_lf, target.sheet_id === "A101" ? 30 : 60);
+    const session = new Session({ sheets: [target], conditions: [condition], shapes: [copy] });
+    const loaded = Session.load(JSON.parse(JSON.stringify(session.save()))).session;
+    const repriced = priceShape(loaded.shapes[0], target.dims, target.feet_per_px,
+      { ...condition, rise_ft: 20, drop_ft: 80 });
+    assert.deepEqual(repriced, copy.computed);
+  }
+  const [duplicate] = duplicateShape(source, sheetA, [condition]);
+  assert.equal(duplicate.computed.perimeter_lf, 30);
+  assert.equal(source.rise_ft, undefined);
 });

@@ -26,6 +26,8 @@ export function copyShape(shape) {
     ...(shape.measure_role === "surface_area" ? { height_source: wallHeightSource(shape) } : {}),
     ...(shape.rise_ft != null ? { rise_ft: shape.rise_ft } : {}),
     ...(shape.drop_ft != null ? { drop_ft: shape.drop_ft } : {}),
+    // A detached copy keeps its floor-level meaning without keeping source links.
+    ...(shape.measure_role === "linear" && shape.origin?.derived ? { rise_ft: 0, drop_ft: 0 } : {}),
   };
 }
 
