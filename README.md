@@ -1,7 +1,8 @@
 # Geometry engines
 
-Two small, dependency-free projects: a construction takeoff engine in JavaScript
-and a CAD placement subsystem in Python.
+This repository contains a JavaScript engine for construction measurements and
+quantity reporting, and a Python subsystem for CAD placement previews and
+parametric arrays. Both projects run without third-party dependencies.
 
 - [Handoff](coding-test/HANDOFF.md): findings, changes, verification and remaining limitations.
 - [Assessment brief](coding-test/task-specification.md): the original requirements.
