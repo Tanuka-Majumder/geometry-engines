@@ -2,12 +2,11 @@
 
 ## Summary
 
-Both starter suites passed, but several important behaviors were untested.
-The wall-height feature now reaches editing, recalibration, persistence and
-reporting; CAD previews support replacement updates, exact commit and full
-cancellation. Follow-up review also corrected quantity, array and undo defects
-that the first round of tests missed. All 159 takeoff tests and 109 CAD tests
-pass in the supplied headless environment.
+Completed per-wall height handling in the takeoff engine and replaceable
+move/rotate/scale previews in the CAD subsystem. The changes also address
+quantity, persistence, array and undo defects found while tracing those features.
+All 159 takeoff tests and 109 CAD tests pass in the supplied environment.
+Legacy-data decisions and the limits of that verification are listed below.
 
 ## Findings
 
@@ -80,15 +79,14 @@ solid-scaling implementation was added. The FreeCAD and Part stand-ins are uncha
 
 ## Changes made
 
-Commits separate wall-height semantics, persistence, reporting, preview updates,
-transaction handling, array behavior and the later review corrections. Tests are
-committed with their corresponding changes.
+The takeoff changes connect height resolution to editing, persistence and
+reporting. Related fixes cover scale conversion, cutout snapshots, copies near
+sheet edges, missing quantities and arithmetic overflow.
 
-Related fixes include ratio conversion, cutout snapshots, boundary duplication,
-derived-run copying, empty wires, input validation and arithmetic guards. These
-were included because they affected quantities or the reliability of the two
-features. The root README supplies commands and links; package READMEs explain
-the added behavior.
+The CAD changes use document transactions for preview replacement and rollback,
+rebuild dependent geometry reliably, and clear arrays when their result is empty.
+Regression tests accompany the implementation. The root README contains the run
+commands; each package README describes its behavior.
 
 ## Verification
 
@@ -107,8 +105,8 @@ Tested on Windows with Node.js 24.22.3 and Python 3.12.4.
   many zero, replacement, migration and dependency combinations.
 - **Added tests:** 61 takeoff and 34 CAD tests. They check quantities and shape
   coordinates, persistence, reporting consistency, incomplete-order handling,
-  atomic failure and undo/recompute sequences. Follow-up cases reproduce every
-  defect identified during review.
+  atomic failure and undo/recompute sequences, including cases found during
+  follow-up review.
 - **Baseline experiment:** ran the expanded suites against a temporary extraction
   of the original ZIP using the earlier 145-test takeoff and 107-test CAD suites.
   Takeoff produced 99 passes and 46 failures; CAD produced
@@ -127,9 +125,8 @@ Tested on Windows with Node.js 24.22.3 and Python 3.12.4.
 
 Tests cover ordinary inheritance alongside overrides, clearing after reload,
 metric conversion, CSV column order, counts without calibration, non-wall roles,
-fixed vertical legs, cutout removal and copies at sheet boundaries. Large finite
-values remain valid when their results are representable; overflow failures
-leave the session unchanged.
+fixed vertical legs, cutout removal and copies at sheet boundaries. Numeric tests cover representable large values and verify that rejected
+overflowing edits leave the session unchanged.
 
 CAD coverage includes groups and duplicate selections, pending changes before
 preview, existing undo/redo history, dependent arrays, zero transforms, scale
@@ -177,12 +174,14 @@ before recomputing, rather than checking only the state immediately after undo.
 
 ## AI and tools
 
-Codex assisted implementation and regression tests, particularly wall-height
-persistence and CAD dependency/undo behavior. Placement-only preview restoration
-was rejected in favor of transaction rollback because it missed downstream state.
-Checks used fixed quantity and coordinate expectations, Node/Python test runners,
-and comparison against the original ZIP. Historical migration and material
-accounting assumptions are documented above.
+AI assisted with implementation and regression testing, particularly legacy
+wall-height migration and CAD preview rollback. A placement-only rollback was
+rejected because it left dependent objects inconsistent; document transactions
+provided the required restoration behavior.
+
+Changes were checked with Node and Python test suites, explicit quantity and
+coordinate expectations, and comparison against the starter project. The
+remaining assumptions and unverified integration work are documented above.
 
 ## Anything else
 
